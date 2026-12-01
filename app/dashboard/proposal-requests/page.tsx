@@ -2,9 +2,28 @@
 
 import React, { useEffect, useState } from "react";
 import { tenantFetch } from "@/lib/tenantFetch";
+import { classifyProposalRequest, proposalOriginLabel, type ProposalOrigin } from "@/lib/solutionBrief";
+
+type ProposalStatus = "pending" | "in_progress" | "proposal_sent" | "accepted";
+const STATUS_LABELS: Record<ProposalStatus, string> = {
+  pending: "Pending", in_progress: "In Progress", proposal_sent: "Proposal Sent", accepted: "Accepted",
+};
+function statusLabel(status: string) {
+  return STATUS_LABELS[status as ProposalStatus] || status.replace(/[_-]+/g, " ").replace(/\b\w/g, letter => letter.toUpperCase());
+}
+function originStyle(origin: ProposalOrigin): React.CSSProperties {
+  const palettes: Record<ProposalOrigin, [string, string]> = {
+    root_recommended: ["#e0f2e8", "#166534"],
+    special_interest: ["#e8e7ff", "#4338a8"],
+    legacy: ["#f1f5f9", "#475569"],
+  };
+  const [background, color] = palettes[origin];
+  return { ...styles.statusBadge, background, color, letterSpacing: "normal", textTransform: "none" };
+}
 
 type ProposalRequest = {
   id: string;
+  organisation_id: string;
   created_at: string;
   initiative: string;
   workshop_title: string;
@@ -17,6 +36,8 @@ type ProposalRequest = {
   notes: string;
   status: string;
   source: string;
+  submission_payload?: Record<string, unknown> | null;
+  hr_additional_notes?: string;
   notify_email: string;
   contact_name: string;
 contact_email: string;
@@ -39,7 +60,7 @@ export default function ProposalRequestsPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        throw new Error(data?.message || "Failed to load proposal requests");
+        throw new Error(data?.error || data?.message || "Failed to load proposal requests");
       }
 
       setRequests(Array.isArray(data.requests) ? data.requests : []);
@@ -53,7 +74,7 @@ export default function ProposalRequestsPage() {
   useEffect(() => {
     loadRequests();
   }, []);
-  async function updateRequestStatus(id: string, status: string) {
+  async function updateRequestStatus(id: string, status: ProposalStatus) {
   try {
     const res = await tenantFetch("/api/proposal-requests", {
       method: "PATCH", headers: { "Content-Type": "application/json" },
@@ -61,7 +82,8 @@ export default function ProposalRequestsPage() {
     });
 
     if (!res.ok) {
-      throw new Error("Failed to update request");
+      const data = await res.json().catch(() => null);
+      throw new Error(data?.error || "Failed to update request status. Please retry.");
     }
 
     await loadRequests();
@@ -112,7 +134,8 @@ async function deleteRequest(id: string) {
   <article id={`request-${item.id}`} key={item.id} style={styles.card}>
     <div style={styles.pipelineTop}>
       <div>
-        <p style={styles.statusBadge}>{item.status || "pending"}</p>
+        <p style={styles.statusBadge}>{statusLabel(item.status || "pending")}</p>
+        <p style={originStyle(classifyProposalRequest(item))}>{proposalOriginLabel(classifyProposalRequest(item))}</p>
 
         <h2 style={styles.leadName}>
           {item.contact_name || "Unknown contact"}
@@ -145,12 +168,11 @@ async function deleteRequest(id: string) {
       ) : null}
     </div>
 
-    {item.notes ? (
+    {item.notes || item.hr_additional_notes ? (
       <details style={styles.detailsBox}>
         <summary style={styles.detailsSummary}>Show details</summary>
-        <p style={styles.notes}>
-          <strong>Notes:</strong> {item.notes}
-        </p>
+        {item.notes ? <p style={styles.notes}><strong>Submitted request:</strong> {item.notes}</p> : null}
+        {item.hr_additional_notes ? <p style={styles.notes}><strong>Additional HR requirements:</strong> {item.hr_additional_notes}</p> : null}
         <p style={styles.notes}>
           <strong>Support:</strong> {item.delivery_preference}
         </p>
@@ -183,14 +205,14 @@ async function deleteRequest(id: string) {
 
       <button
         style={styles.secondaryButton}
-        onClick={() => updateRequestStatus(item.id, "in progress")}
+        onClick={() => updateRequestStatus(item.id, "in_progress")}
       >
         In Progress
       </button>
 
       <button
         style={styles.secondaryButton}
-        onClick={() => updateRequestStatus(item.id, "proposal sent")}
+        onClick={() => updateRequestStatus(item.id, "proposal_sent")}
       >
         Proposal Sent
       </button>
@@ -200,13 +222,6 @@ async function deleteRequest(id: string) {
         onClick={() => updateRequestStatus(item.id, "accepted")}
       >
         Accepted
-      </button>
-
-      <button
-        style={styles.secondaryButton}
-        onClick={() => updateRequestStatus(item.id, "delivered")}
-      >
-        Delivered
       </button>
 
       <button

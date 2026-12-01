@@ -32,7 +32,7 @@ test("facts remain unchanged; interpretation, missing fields and pricing are sep
  const f=await fixture();try{
   const source=(await f.sql.query("select to_jsonb(p) as row from proposal_requests p where id=$1",[ids.request])).rows[0].row;
   const b=await prepared(f);assert.equal(b.source_request_id,ids.request);assert.deepEqual(b.source_snapshot,source);assert.equal(b.recommendation.sessions,1);
-  assert.ok(model.missingBriefInformation(source).includes("Desired outcomes"));assert.match(b.recommendation.commercial,/human review/);
+  assert.ok(model.missingBriefInformation(source).includes("Intended outcomes"));assert.match(b.recommendation.commercial,/human review/);
   const edit=await post(f,{action:"save",id:b.id,version:b.version,recommendation:{...b.recommendation,understoodNeed:"Reviewer interpretation",commercial:"Internal estimate requires commercial approval"}});assert.equal(edit.status,200);
   assert.deepEqual((await f.sql.query("select to_jsonb(p) as row from proposal_requests p where id=$1",[ids.request])).rows[0].row,source);
   const again=await prepared(f);assert.equal(again.id,b.id);assert.deepEqual(again.source_snapshot,source);
@@ -129,6 +129,78 @@ test("public intake binds only to its explicit server owner and request dashboar
   const denied=await route.PATCH(f.req({organisationId:ids.org,id:ids.foreign,status:"accepted"},"PATCH"));assert.equal(denied.status,404);
  }finally{await f.close();}
 });
+test("proposal statuses use canonical API values and unsupported UI statuses are rejected",async()=>{
+ const f=await fixture();try{
+  const route=f.route("app/api/proposal-requests/route.ts");
+  const current=async()=> (await f.sql.query("select status from proposal_requests where id=$1",[ids.request])).rows[0].status;
+  assert.equal(await current(),"pending");
+  for(const status of ["in_progress","proposal_sent","accepted"]){
+   const response=await route.PATCH(f.req({id:ids.request,status},"PATCH"));assert.equal(response.status,200);
+   assert.equal(await current(),status);
+  }
+  for(const status of ["in progress","proposal sent","delivered","complete"]){
+   const before=await current();const response=await route.PATCH(f.req({id:ids.request,status},"PATCH"));
+   assert.equal(response.status,400);assert.match((await response.json()).error,/Unsupported request status/);assert.equal(await current(),before);
+  }
+  const page=fs.readFileSync("app/dashboard/proposal-requests/page.tsx","utf8");
+  assert.match(page,/updateRequestStatus\(item\.id, "in_progress"\)/);assert.match(page,/updateRequestStatus\(item\.id, "proposal_sent"\)/);
+  assert.doesNotMatch(page,/updateRequestStatus\(item\.id, "delivered"\)/);
+ }finally{await f.close();}
+});
+test("Root Recommended, Special Interest and legacy requests stay explicitly classified",()=>{
+ const root={id:ids.request,organisation_id:ids.org,source:"root-health-v2",submission_payload:{source:"root-health-v2",initiative_key:"recovery-reset",recommendation_reason:"Aggregated evidence-led recommendation",expected_outcome:"Support recovery awareness",workshop_title:"Recovery workshop"}};
+ const special={id:ids.request,organisation_id:ids.org,source:"root-health-v2-special-interest",submission_payload:{source:"root-health-v2-special-interest",initiative_key:"employer-special-interest",initiative:"Employer-requested Special Interest Presentation",workshop_title:"Workplace conflict and healthier conversations"}};
+ const legacy={id:ids.request,organisation_id:ids.org,source:"root-health-v2",submission_payload:{source:"root-health-v2",workshop_title:"Old presentation request"}};
+ assert.equal(model.classifyProposalRequest(root),"root_recommended");
+ assert.equal(model.classifyProposalRequest(special),"special_interest");
+ assert.equal(model.classifyProposalRequest(legacy),"legacy");
+ assert.equal(model.proposalOriginLabel(model.classifyProposalRequest(legacy)),"Legacy / unclassified");
+});
+test("Solution Brief labels distinguish Root Recommended from employer-requested Special Interest after loading saved snapshots",async()=>{
+ const makePage=origin=>{
+  const source=origin==="special_interest"
+   ?{id:ids.request,organisation_id:ids.org,source:"root-health-v2-special-interest",submission_payload:{source:"root-health-v2-special-interest",initiative_key:"employer-special-interest",initiative:"Employer-requested Special Interest Presentation",workshop_title:"Workplace conflict",desired_outcomes:"Healthier conversations"}}
+   :{id:ids.request,organisation_id:ids.org,source:"root-health-v2",submission_payload:{source:"root-health-v2",initiative_key:"recovery-reset",recommendation_reason:"Aggregated evidence-led recommendation",expected_outcome:"Support recovery awareness",workshop_title:"Recovery workshop"}};
+  const brief={id:ids.request,organisation_id:ids.org,source_request_id:ids.request,source_snapshot:source,recommendation:{...model.proposeSolutionBrief(source),audience:"Managers",outcomes:"Healthier conversations",format:"Online"},status:"draft",version:1,presentation_resource_id:null};
+  const Page=load("app/dashboard/solution-briefs/page.tsx",{"@/lib/tenantFetch":{tenantFetch:async()=>Response.json({brief})}},{window:{location:{search:`?requestId=${ids.request}&organisationId=${ids.org}`}}}).default;
+  return {Page,brief};
+ };
+ for(const [kind,label,forbidden] of [["special_interest","Proposed presentation approach","What Root recommends"],["root_recommended","Root evidence-led recommendation","Proposed presentation approach"]]){
+  const {Page}=makePage(kind);let tree;await renderer.act(async()=>{tree=renderer.create(React.createElement(Page));});
+  const text=JSON.stringify(tree.toJSON());assert.ok(text.includes(label));assert.ok(!text.includes(forbidden));await renderer.act(async()=>tree.unmount());
+ }
+});
+test("unconfirmed request placeholders cannot pass human approval into presentation generation",async()=>{
+ const f=await fixture();try{
+  const payload={source:"root-health-v2-special-interest",initiative_key:"employer-special-interest",initiative:"Employer-requested Special Interest Presentation",notes:"No evidence-based recommendation is supplied."};
+  await f.sql.query("update proposal_requests set submission_payload=$1,source=$2 where id=$3",[JSON.stringify(payload),payload.source,ids.request]);
+  const brief=await prepared(f);
+  const approvedResult=await post(f,{action:"approve",id:brief.id,version:brief.version,recommendation:brief.recommendation});
+  assert.equal(approvedResult.status,400);assert.ok(approvedResult.body.error);
+  assert.equal((await f.sql.query("select status from solution_briefs where id=$1",[brief.id])).rows[0].status,"draft");
+  assert.equal((await post(f,{action:"generate",id:brief.id,version:brief.version})).status,400);
+  assert.equal(f.generation.length,0);
+ }finally{await f.close();}
+});
+test("HR-submitted subject, outcomes, audience and delivery requirements survive into the immutable brief source and generation input",async()=>{
+ const f=await fixture();try{
+  const payload={source:"root-health-v2-special-interest",initiative_key:"employer-special-interest",initiative:"Employer-requested Special Interest Presentation",workshop_title:"Workplace conflict and healthier conversations",client_organisation:"Controlled Learning",contact_name:"Controlled HR requester",contact_email:"hr@example.test",desired_outcomes:"Healthier conversations",expected_outcome:"Healthier conversations",audience:"Managers",duration:"60 minutes",delivery_format:"In person",delivery_preference:"Presentation development and delivery",location:"Leeds",hr_additional_notes:"Avoid case-specific examples",wants_discussion:false,measurement_requirements:"Workshop feedback is separate from wellbeing outcomes.",notes:"REQUEST TYPE: EMPLOYER-REQUESTED SPECIAL INTEREST PRESENTATION — NOT A ROOT DATA-LED RECOMMENDATION"};
+  await f.sql.query("update proposal_requests set workshop_title=$1,audience=$2,duration=$3,delivery_format=$4,delivery_preference=$5,location=$6,wants_discussion=$7,submission_payload=$8,source=$9 where id=$10",[payload.workshop_title,payload.audience,payload.duration,payload.delivery_format,payload.delivery_preference,payload.location,payload.wants_discussion,JSON.stringify(payload),payload.source,ids.request]);
+  const brief=await prepared(f);assert.equal(model.classifyProposalRequest(brief.source_snapshot),"special_interest");
+  assert.equal(model.requestFact(brief.source_snapshot,"workshop_title"),payload.workshop_title);
+  assert.equal(model.requestFact(brief.source_snapshot,"desired_outcomes"),payload.desired_outcomes);
+  assert.equal(model.requestFact(brief.source_snapshot,"hr_additional_notes"),payload.hr_additional_notes);
+  assert.equal(model.requestFact(brief.source_snapshot,"wants_discussion"),"No");
+  assert.equal(brief.recommendation.audience,payload.audience);assert.equal(brief.recommendation.duration,payload.duration);assert.equal(brief.recommendation.format,payload.delivery_format);
+  const approvedResult=await post(f,{action:"approve",id:brief.id,version:brief.version,recommendation:brief.recommendation});assert.equal(approvedResult.status,200);
+  const result=await post(f,{action:"generate",id:brief.id,version:approvedResult.body.brief.version});assert.equal(result.status,200);
+  const input=JSON.stringify(f.generation[0]);
+  for(const required of ["not a Root data-led recommendation","aspirations, not established results",payload.workshop_title,payload.delivery_preference,payload.location,payload.hr_additional_notes,"Specialist discussion requested: No"]) assert.ok(input.includes(required),`missing generation context: ${required}`);
+ assert.match(input,/do not invent workforce statistics/i);
+  const saved=(await f.sql.query("select source_snapshot from solution_briefs where id=$1",[brief.id])).rows[0].source_snapshot;
+  assert.deepEqual(saved.submission_payload,payload);
+ }finally{await f.close();}
+});
 test("interrupted claims allow deliberate recovery after ten minutes; old token cannot save a second resource",async()=>{
  const f=await fixture();try{
   const b=await approved(f), token=ids.foreign;
@@ -141,7 +213,7 @@ test("interrupted claims allow deliberate recovery after ten minutes; old token 
 test("raw submission facts override intake defaults without changing the original payload",()=>{
  const source={id:ids.request,organisation_id:ids.org,workshop_title:"Recovery & Resilience Workshop",initiative:"Recovery Reset Month",submission_payload:{notes:"Actual request",audience:"Managers",timing:"November",desired_outcomes:"Support practical prevention",client_organisation:"Controlled client"}};
  const before=JSON.stringify(source);const proposed=model.proposeSolutionBrief(source);
- assert.equal(model.requestFact(source,"workshop_title"),"");assert.match(proposed.intervention,/proposed/);assert.equal(proposed.outcomes,"Support practical prevention");assert.equal(model.requestFact(source,"timing"),"November");assert.equal(JSON.stringify(source),before);
+ assert.equal(model.requestFact(source,"workshop_title"),"");assert.match(proposed.intervention,/Subject not recorded/);assert.equal(proposed.outcomes,"Support practical prevention");assert.equal(model.requestFact(source,"timing"),"November");assert.equal(JSON.stringify(source),before);
 });
 test("rendered audience layouts never include private presenter text or new internal fields",()=>{
  const Slide=load("app/dashboard/resources/SolutionSlide.tsx").default;
