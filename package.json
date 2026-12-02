@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test:presentation-export": "node --test tests/presentation-exports.test.mjs",
     "test:tiktok": "node --test tests/tiktok-direct-post.test.mjs tests/tiktok-settings.test.mjs",
     "test:partner": "node --test tests/partner-conversation.test.mjs",
     "test:security": "node --test tests/organisation-onboarding.test.mjs tests/tenant-security.test.mjs tests/profile.test.mjs tests/tenant-generation.test.mjs tests/growth-ingestion.test.mjs tests/acquisition-actions.test.mjs tests/acquisition-promotion.test.mjs tests/email-responses.test.mjs tests/apps-script-phase4d.test.mjs tests/navigation-connect.test.mjs tests/linkedin-connection-discovery.test.mjs tests/linkedin-activity-coverage.test.mjs tests/growth-consolidation.test.mjs tests/command-centre.test.mjs tests/response-contact-context.test.mjs tests/contact-lifecycle.test.mjs tests/lifecycle-reconciliation.test.mjs tests/lifecycle-control.test.mjs tests/lifecycle-responses.test.mjs tests/engine-state.test.mjs tests/home-control.test.mjs tests/connection-hardening.test.mjs tests/social-comment-opportunity.test.mjs tests/provider-setup.test.mjs tests/safety-governor.test.mjs tests/wiring-auth.test.mjs tests/wiring-p1.test.mjs tests/linkedin-outreach-console.test.mjs tests/linkedin-workbench.test.mjs tests/linkedin-actions.test.mjs tests/tiktok-direct-post.test.mjs tests/tiktok-settings.test.mjs tests/linkedin-cadence.test.mjs tests/linkedin-message-notifications.test.mjs",
@@ -15,13 +16,17 @@
     "test:linkedin-notifications": "node --test tests/linkedin-message-notifications.test.mjs tests/lifecycle-responses.test.mjs tests/contact-lifecycle.test.mjs tests/linkedin-outreach-console.test.mjs tests/linkedin-connection-discovery.test.mjs tests/navigation-connect.test.mjs"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
     "@supabase/ssr": "^0.2.0",
     "@supabase/supabase-js": "^2.49.0",
     "googleapis": "^134.0.0",
     "next": "16.0.11",
     "openai": "^4.76.0",
+    "pdf-lib": "1.17.1",
+    "pptxgenjs": "4.0.1",
     "react": "19.2.0",
     "react-dom": "19.2.0",
+    "sharp": "0.34.4",
     "stripe": "^16.0.0"
   },
   "devDependencies": {

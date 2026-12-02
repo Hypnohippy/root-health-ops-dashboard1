@@ -3996,6 +3996,32 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
     resourceNeedsLegacyUpgrade((selected as any)?.content || null);
 
   const theme = slideThemeClasses(presentationTheme);
+  async function exportPresentation(resource: Resource, format: "pptx" | "pdf") {
+    const action = `export:${resource.id}:${format}`;
+    setBusyAction(action);
+    setError(null);
+    try {
+      const response = await tenantFetch(`/api/resources/${encodeURIComponent(resource.id)}/export?format=${format}`, { cache: "no-store" });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || "Presentation export failed.");
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = `${String(resource.title || "presentation").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 72) || "presentation"}.${format}`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      setToast(format === "pptx" ? "Editable PowerPoint downloaded. Presenter notes are included." : "16:9 slide PDF downloaded.");
+    } catch (cause: any) {
+      setError(cause?.message || "Presentation export failed. Please try again.");
+    } finally {
+      setBusyAction(null);
+    }
+  }
   return (
     <div className="resources-workspace min-h-screen bg-slate-950 text-slate-100 px-4 py-8 flex justify-center">
       <div className="resources-main w-full max-w-7xl space-y-6">
@@ -4456,8 +4482,28 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
   onClick={() => downloadResourceAsPdf(selected as Resource)}
   className="rounded-full border border-slate-600 bg-slate-900 px-4 py-2 text-xs text-slate-100 hover:bg-white/10"
 >
-  Download PDF
+  Download resource summary PDF
 </button>
+                        {isPresentation && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => exportPresentation(selected as Resource, "pptx")}
+                              disabled={busyAction === `export:${(selected as Resource).id}:pptx`}
+                              className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-100 hover:bg-emerald-500/20 disabled:opacity-60"
+                            >
+                              {busyAction === `export:${(selected as Resource).id}:pptx` ? "Preparing PowerPoint…" : "Export editable PowerPoint"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => exportPresentation(selected as Resource, "pdf")}
+                              disabled={busyAction === `export:${(selected as Resource).id}:pdf`}
+                              className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-100 hover:bg-emerald-500/20 disabled:opacity-60"
+                            >
+                              {busyAction === `export:${(selected as Resource).id}:pdf` ? "Preparing slide PDF…" : "Export 16:9 slide PDF"}
+                            </button>
+                          </>
+                        )}
                         <button
   type="button"
   onClick={() => {
