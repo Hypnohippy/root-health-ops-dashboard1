@@ -5,6 +5,7 @@ import {
   buildEditablePptx,
   buildSlidePdf,
   extractTenantStoragePath,
+  extractLegacyGeneratedPresentationStoragePath,
   normalizeArtwork,
   resolveSlideArtworkSource,
   safePresentationFilename,
@@ -16,6 +17,34 @@ export const maxDuration = 60;
 const STORAGE_BUCKET = "resource-library-images";
 const MAX_ARTWORKS = 80;
 const MAX_NORMALIZED_ARTWORK_BYTES = 32 * 1024 * 1024;
+
+async function legacyArtworkIsReferencedOnlyByOrganisation(source: string, organisationId: string) {
+  try {
+    const fields = ["generated_image_url", "uploaded_image_url"] as const;
+    const checks = await Promise.all(fields.flatMap((field) => {
+      const filter = { slides: [{ [field]: source }] };
+      return [
+        supabaseAdmin.from("resource_library").select("id", { count: "exact", head: true }).contains("content", filter),
+        supabaseAdmin.from("resource_library").select("id", { count: "exact", head: true }).contains("content", filter).eq("organisation_id", organisationId),
+      ];
+    }));
+    let totalReferences = 0;
+    let organisationReferences = 0;
+    for (let index = 0; index < checks.length; index += 2) {
+      const total = checks[index].count;
+      const owned = checks[index + 1].count;
+      if (checks[index].error || checks[index + 1].error
+        || typeof total !== "number" || !Number.isInteger(total)
+        || typeof owned !== "number" || !Number.isInteger(owned)
+        || total !== owned) return false;
+      totalReferences += total;
+      organisationReferences += owned;
+    }
+    return totalReferences > 0 && totalReferences === organisationReferences;
+  } catch {
+    return false;
+  }
+}
 
 function streamBuffer(buffer: Buffer) {
   const chunkSize = 256 * 1024;
@@ -56,7 +85,11 @@ export const GET = withTenantRoute(async (req: NextRequest, tenant) => {
     for (const [index, raw] of resource.content.slides.entries()) {
       const source = resolveSlideArtworkSource(raw);
       if (!source) continue;
-      const path = extractTenantStoragePath(source, tenant.organisationId, resource.id, supabaseUrl);
+      let path = extractTenantStoragePath(source, tenant.organisationId, resource.id, supabaseUrl);
+      if (!path) {
+        const legacyPath = extractLegacyGeneratedPresentationStoragePath(source, raw, resource.title, supabaseUrl);
+        if (legacyPath && await legacyArtworkIsReferencedOnlyByOrganisation(source, tenant.organisationId)) path = legacyPath;
+      }
       if (!path) return NextResponse.json({ error: "A slide image is outside this organisation's resource storage." }, { status: 400 });
       const { data, error: downloadError } = await supabaseAdmin.storage.from(STORAGE_BUCKET).download(path);
       if (downloadError || !data) return NextResponse.json({ error: "Slide artwork could not be loaded for export." }, { status: 502 });

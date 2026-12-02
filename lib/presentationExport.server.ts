@@ -258,6 +258,33 @@ export function extractTenantStoragePath(value: unknown, organisationId: string,
   } catch { return null; }
 }
 
+/**
+ * Earlier AI slide artwork was stored at
+ * presentations/<presentation-slug>/<slide>-<timestamp>-<uuid>.png, before
+ * organisation IDs were added to storage paths. This only recognises that
+ * exact generated-art shape; callers must also verify tenant-only references
+ * in resource_library before downloading it.
+ */
+export function extractLegacyGeneratedPresentationStoragePath(value: unknown, slideInput: unknown, title: unknown, supabaseUrl: string) {
+  const slide = object(slideInput);
+  if (slide.active_image_source !== "ai" || typeof value !== "string" || value.trim() !== text(slide.generated_image_url)) return null;
+  try {
+    const base = new URL(supabaseUrl);
+    const url = new URL(value);
+    if (url.origin !== base.origin || url.search || url.hash || url.username || url.password) return null;
+    const prefix = "/storage/v1/object/public/resource-library-images/";
+    if (!url.pathname.startsWith(prefix)) return null;
+    const decoded = url.pathname.slice(prefix.length).split("/").map((part) => decodeURIComponent(part));
+    if (decoded.some((part) => !part || part === "." || part === ".." || /[\\/\0]/.test(part))) return null;
+    if (decoded.length !== 3 || decoded[0] !== "presentations") return null;
+    const slug = (input: string) => input.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+    if (!slug(text(title)) || decoded[1] !== slug(text(title))) return null;
+    const generatedFilename = /^[a-z0-9]+(?:-[a-z0-9]+)*-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.png$/i;
+    if (!generatedFilename.test(decoded[2])) return null;
+    return decoded.join("/");
+  } catch { return null; }
+}
+
 export async function normalizeArtwork(buffer: Buffer, focal: unknown, panel = false) {
   if (!buffer.length || buffer.length > IMAGE_LIMIT) throw new Error("Presentation artwork is empty or too large to export.");
   const position = focal === "left" ? "left" : focal === "right" ? "right" : "centre";

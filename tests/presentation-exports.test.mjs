@@ -148,6 +148,19 @@ test("artwork resolution is pinned to same-origin tenant storage and rejects cro
   assert.equal(exporter.extractTenantStoragePath(`${base}/storage/v1/object/public/resource-library-images/${ids.org}/presentations/session/art.png`, ids.org, ids.request, base), `${ids.org}/presentations/session/art.png`);
 });
 
+test("legacy generated artwork format is allowed only for an AI slide under its matching presentation title", () => {
+  const base = "https://isolated.example";
+  const file = "practice-roadmap-2026-11-19T14-32-08-417Z-123e4567-e89b-42d3-a456-426614174000.png";
+  const url = `${base}/storage/v1/object/public/resource-library-images/presentations/building-your-therapy-practice/${file}`;
+  const slide = { active_image_source: "ai", generated_image_url: url };
+  assert.equal(exporter.extractLegacyGeneratedPresentationStoragePath(url, slide, "Building Your Therapy Practice", base), `presentations/building-your-therapy-practice/${file}`);
+  assert.equal(exporter.extractLegacyGeneratedPresentationStoragePath(url, { ...slide, active_image_source: "upload" }, "Building Your Therapy Practice", base), null);
+  assert.equal(exporter.extractLegacyGeneratedPresentationStoragePath(url, slide, "Different presentation", base), null);
+  assert.equal(exporter.extractLegacyGeneratedPresentationStoragePath(`${url}?token=private`, { ...slide, generated_image_url: `${url}?token=private` }, "Building Your Therapy Practice", base), null);
+  assert.equal(exporter.extractLegacyGeneratedPresentationStoragePath(url.replace("isolated.example", "foreign.example"), { ...slide, generated_image_url: url.replace("isolated.example", "foreign.example") }, "Building Your Therapy Practice", base), null);
+  assert.equal(exporter.extractLegacyGeneratedPresentationStoragePath(url.replace(file, "practice-roadmap-image.png"), { ...slide, generated_image_url: url.replace(file, "practice-roadmap-image.png") }, "Building Your Therapy Practice", base), null);
+});
+
 test("export API keeps resource lookup inside authenticated tenant scope and distinguishes actual slide PDF from summary PDF", async () => {
   const calls = [];
   const safeContent = deck(60, "fixture").content;
@@ -175,6 +188,61 @@ test("export API keeps resource lookup inside authenticated tenant scope and dis
   assert.ok(calls.some((call) => call[0] === "eq" && call[1] === "organisation_id" && call[2] === ids.org));
   const pdf = await PDFDocument.load(await response.arrayBuffer());
   assert.equal(pdf.getPageCount(), 8);
+});
+
+test("legacy Building Your Therapy Practice artwork exports to both PPTX and slide PDF only when its reference is tenant-exclusive", async () => {
+  const base = "https://isolated.example";
+  const image = await sharp({ create: { width: 80, height: 60, channels: 3, background: { r: 45, g: 120, b: 90 } } }).png().toBuffer();
+  const filename = "practice-roadmap-2026-11-19T14-32-08-417Z-123e4567-e89b-42d3-a456-426614174000.png";
+  const imageUrl = `${base}/storage/v1/object/public/resource-library-images/presentations/building-your-therapy-practice/${filename}`;
+  const resource = { id: ids.request, organisation_id: ids.org, title: "Building Your Therapy Practice", resource_type: "presentation", content: deck(60, "Practice").content };
+  resource.content.slides[0].active_image_source = "ai";
+  resource.content.slides[0].generated_image_url = imageUrl;
+
+  async function invoke(format, { crossOrganisationReference = false } = {}) {
+    let downloads = 0;
+    const calls = [];
+    const mocks = {
+      "next/server": { NextRequest: Request, NextResponse: class extends Response { static json(body, init) { return Response.json(body, init); } } },
+      "@/lib/tenantRoute.server": { withTenantRoute: (handler) => (req) => handler(req, { organisationId: ids.org, userId: ids.user, role: "owner" }) },
+      "@/lib/supabaseAdmin": {
+        supabaseAdmin: {
+          from(name) {
+            calls.push(["from", name]);
+            const query = { countMode: false, organisationFilter: false, select(_value, options) { this.countMode = Boolean(options?.head); return this; }, eq(key, value) { if (key === "organisation_id" && value === ids.org) this.organisationFilter = true; return this; }, contains(_column, filter) { calls.push(["contains", filter]); return this; }, async maybeSingle() { return { data: resource, error: null }; }, then(resolve, reject) { const count = this.organisationFilter ? 1 : crossOrganisationReference ? 2 : 1; return Promise.resolve({ count, error: null }).then(resolve, reject); } };
+            return query;
+          },
+          storage: { from(bucket) { assert.equal(bucket, "resource-library-images"); return { async download(pathname) { downloads++; assert.equal(pathname, `presentations/building-your-therapy-practice/${filename}`); return { data: new Blob([image]), error: null }; } }; } },
+        },
+      },
+    };
+    const route = loadNative("app/api/resources/[id]/export/route.ts", new Map(), mocks);
+    const request = new Request(`http://localhost/api/resources/${ids.request}/export?format=${format}`);
+    request.nextUrl = new URL(request.url);
+    const oldUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    process.env.NEXT_PUBLIC_SUPABASE_URL = base;
+    try { return { response: await route.GET(request), downloads, calls }; }
+    finally { if (oldUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL; else process.env.NEXT_PUBLIC_SUPABASE_URL = oldUrl; }
+  }
+
+  for (const format of ["pptx", "pdf"]) {
+    const { response, downloads } = await invoke(format);
+    assert.equal(response.status, 200);
+    assert.equal(downloads, 1);
+    if (format === "pdf") {
+      assert.equal(response.headers.get("content-type"), "application/pdf");
+      assert.equal((await PDFDocument.load(await response.arrayBuffer())).getPageCount(), 8);
+    } else {
+      assert.equal(response.headers.get("content-type"), "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+      const bytes = Buffer.from(await response.arrayBuffer());
+      assert.ok(zipEntry(bytes, "ppt/slides/slide1.xml"));
+      assert.ok(zipNames(bytes).some((name) => /^ppt\/media\/image.*\.png$/.test(name)));
+    }
+  }
+
+  const { response, downloads } = await invoke("pdf", { crossOrganisationReference: true });
+  assert.equal(response.status, 400);
+  assert.equal(downloads, 0);
 });
 
 test("unauthenticated export is rejected by the tenant route before resource or storage access", async () => {
