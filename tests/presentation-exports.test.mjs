@@ -161,6 +161,69 @@ test("legacy generated artwork format is allowed only for an AI slide under its 
   assert.equal(exporter.extractLegacyGeneratedPresentationStoragePath(url.replace(file, "practice-roadmap-image.png"), { ...slide, generated_image_url: url.replace(file, "practice-roadmap-image.png") }, "Building Your Therapy Practice", base), null);
 });
 
+test("legacy uploaded artwork format is accepted only for the exact upload slide and title", () => {
+  const base = "https://isolated.example";
+  const filename = "introduction-to-therapy-2026-11-19T14-32-08-417Z-123e4567-e89b-42d3-a456-426614174000.webp";
+  const url = `${base}/storage/v1/object/public/resource-library-images/uploaded-artwork/building-your-therapy-practice/${filename}`;
+  const slide = { slide_title: "Introduction to Therapy", active_image_source: "upload", uploaded_image_url: url };
+  assert.equal(exporter.extractLegacyUploadedPresentationStoragePath(url, slide, "Building Your Therapy Practice", base), `uploaded-artwork/building-your-therapy-practice/${filename}`);
+  assert.equal(exporter.extractLegacyUploadedPresentationStoragePath(url, { ...slide, active_image_source: "ai" }, "Building Your Therapy Practice", base), null);
+  assert.equal(exporter.extractLegacyUploadedPresentationStoragePath(url, { ...slide, uploaded_image_url: "https://other.example/art.webp" }, "Building Your Therapy Practice", base), null);
+  assert.equal(exporter.extractLegacyUploadedPresentationStoragePath(url, slide, "Different presentation", base), null);
+  assert.equal(exporter.extractLegacyUploadedPresentationStoragePath(`${url}?token=private`, { ...slide, uploaded_image_url: `${url}?token=private` }, "Building Your Therapy Practice", base), null);
+  assert.equal(exporter.extractLegacyUploadedPresentationStoragePath(url.replace("isolated.example", "foreign.example"), slide, "Building Your Therapy Practice", base), null);
+});
+
+test("export styling follows the audience renderer for modern and legacy artwork modes", () => {
+  const modern = { layout: "framework", creative_direction: { preset: "root-calm-premium", version: 1, layout: "hero", artwork: "panel", focal: "right", contrast: "dark" } };
+  assert.equal(exporter.presentationSlideExportStyle(modern, true).layout, "hero");
+  assert.equal(exporter.presentationSlideExportStyle(modern, true).artworkMode, "panel");
+  assert.equal(exporter.presentationSlideExportStyle({ layout: "hero", creative_direction: { preset: "old", version: 1, artwork: "panel" } }, true).artworkMode, "legacy");
+  assert.equal(exporter.presentationSlideExportStyle({ layout: "hero", creative_direction: { preset: "root-calm-premium", version: 1, layout: "hero", artwork: "none" } }, true).artworkMode, "none");
+  assert.equal(exporter.presentationSlideExportStyle({ layout: "unknown" }, false).layout, "framework");
+});
+
+test("eight-slide legacy artwork remains visible in editable PPTX and audience-only widescreen PDF", async () => {
+  const artwork = {};
+  const slides = Array.from({ length: 8 }, (_, index) => ({
+    slide_title: `Therapy practice section ${index + 1}`,
+    layout: index === 0 ? "hero" : "framework",
+    bullets: [`Synthetic learning point ${index + 1}`, "Use an appropriate organisational process"],
+    audience_prompt: index === 7 ? "What will you take into practice?" : "",
+    speaker_notes: `PRIVATE FACILITATOR NOTE ${index + 1}`,
+    active_image_source: index % 2 ? "upload" : "ai",
+    ...(index === 1 ? { creative_direction: { preset: "root-calm-premium", version: 1, layout: "framework", artwork: "panel", focal: "right", contrast: "light" } } : {}),
+    ...(index === 2 ? { creative_direction: { preset: "root-calm-premium", version: 1, layout: "framework", artwork: "background", focal: "left", contrast: "light" } } : {}),
+    ...(index === 3 ? { creative_direction: { preset: "root-calm-premium", version: 1, layout: "framework", artwork: "none", focal: "center", contrast: "light" } } : {}),
+  }));
+  const input = { title: "Building Your Therapy Practice", content: { duration: "60 minutes", slides }, artwork };
+  for (let index = 0; index < slides.length; index++) {
+    const color = { r: 35 + index * 20, g: 90 + index * 12, b: 110 + index * 10 };
+    artwork[index] = await exporter.normalizeArtwork(await sharp({ create: { width: 80, height: 60, channels: 3, background: color } }).png().toBuffer(), "center", false);
+  }
+
+  const pptx = await exporter.buildEditablePptx(input);
+  const pptNames = zipNames(pptx);
+  const media = pptNames.filter((name) => /^ppt\/media\/image.*\.png$/.test(name));
+  assert.equal(media.length, 7); // Seven visible images; the explicitly disabled eighth image stays absent.
+  const slideOne = zipEntry(pptx, "ppt/slides/slide1.xml").toString("utf8");
+  assert.match(slideOne, /<p:pic>/);
+  assert.match(slideOne, /<a:off x="0" y="0"/);
+  assert.match(slideOne, /<a:alpha/); // artwork wash matches the legacy audience renderer's 12% image opacity.
+  assert.match(slideOne, /Therapy practice section 1/); // Text remains native/editable.
+  assert.match(zipEntry(pptx, "ppt/slides/slide2.xml").toString("utf8"), /<p:pic>[\s\S]*?<a:off x="7955280" y="502920"/); // panel position
+  assert.match(zipEntry(pptx, "ppt/slides/slide3.xml").toString("utf8"), /<p:pic>[\s\S]*?<a:off x="0" y="0"/); // modern background
+  assert.doesNotMatch(zipEntry(pptx, "ppt/slides/slide4.xml").toString("utf8"), /<p:pic>/); // explicit artwork=none
+  assert.match(zipEntry(pptx, "ppt/notesSlides/notesSlide1.xml").toString("utf8"), /PRIVATE FACILITATOR NOTE 1/);
+
+  const pdfBytes = await exporter.buildSlidePdf(input);
+  const pdf = await PDFDocument.load(pdfBytes);
+  assert.equal(pdf.getPageCount(), 8);
+  assert.deepEqual(pdf.getPage(0).getSize(), { width: 960, height: 540 });
+  assert.ok((pdfBytes.toString("latin1").match(/\/Subtype \/Image/g) || []).length >= 7, "visible artwork modes are embedded in the PDF");
+  assert.doesNotMatch(pdfBytes.toString("latin1"), /PRIVATE FACILITATOR NOTE 1/);
+});
+
 test("export API keeps resource lookup inside authenticated tenant scope and distinguishes actual slide PDF from summary PDF", async () => {
   const calls = [];
   const safeContent = deck(60, "fixture").content;
@@ -243,6 +306,43 @@ test("legacy Building Your Therapy Practice artwork exports to both PPTX and sli
   const { response, downloads } = await invoke("pdf", { crossOrganisationReference: true });
   assert.equal(response.status, 400);
   assert.equal(downloads, 0);
+});
+
+test("legacy uploaded Building Your Therapy Practice artwork is exported only after tenant-exclusive reference verification", async () => {
+  const base = "https://isolated.example";
+  const image = await sharp({ create: { width: 80, height: 60, channels: 3, background: { r: 40, g: 110, b: 95 } } }).png().toBuffer();
+  const filename = "introduction-to-therapy-2026-11-19T14-32-08-417Z-123e4567-e89b-42d3-a456-426614174000.png";
+  const imageUrl = `${base}/storage/v1/object/public/resource-library-images/uploaded-artwork/building-your-therapy-practice/${filename}`;
+  const resource = { id: ids.request, organisation_id: ids.org, title: "Building Your Therapy Practice", resource_type: "presentation", content: deck(60, "Practice").content };
+  resource.content.slides[0].slide_title = "Introduction to Therapy";
+  resource.content.slides[0].layout = "framework";
+  resource.content.slides[0].creative_direction = undefined;
+  resource.content.slides[0].active_image_source = "upload";
+  resource.content.slides[0].uploaded_image_url = imageUrl;
+
+  async function invoke(crossOrganisationReference = false) {
+    let downloads = 0;
+    const makeQuery = () => ({ organisationFilter: false, select(_value, options) { this.countMode = Boolean(options?.head); return this; }, eq(key, value) { if (key === "organisation_id" && value === ids.org) this.organisationFilter = true; return this; }, contains() { return this; }, async maybeSingle() { return { data: resource, error: null }; }, then(resolve, reject) { return Promise.resolve({ count: this.organisationFilter ? 1 : crossOrganisationReference ? 2 : 1, error: null }).then(resolve, reject); } });
+    const route = loadNative("app/api/resources/[id]/export/route.ts", new Map(), {
+      "next/server": { NextRequest: Request, NextResponse: class extends Response { static json(body, init) { return Response.json(body, init); } } },
+      "@/lib/tenantRoute.server": { withTenantRoute: (handler) => (req) => handler(req, { organisationId: ids.org, userId: ids.user, role: "owner" }) },
+      "@/lib/supabaseAdmin": { supabaseAdmin: { from: () => makeQuery(), storage: { from: () => ({ async download(pathname) { downloads++; assert.equal(pathname, `uploaded-artwork/building-your-therapy-practice/${filename}`); return { data: new Blob([image]), error: null }; } }) } } },
+    });
+    const request = new Request(`http://localhost/api/resources/${ids.request}/export?format=pptx`);
+    request.nextUrl = new URL(request.url);
+    const oldUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    process.env.NEXT_PUBLIC_SUPABASE_URL = base;
+    try { return { response: await route.GET(request), downloads }; }
+    finally { if (oldUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL; else process.env.NEXT_PUBLIC_SUPABASE_URL = oldUrl; }
+  }
+
+  const allowed = await invoke();
+  assert.equal(allowed.response.status, 200);
+  assert.equal(allowed.downloads, 1);
+  assert.ok(zipNames(Buffer.from(await allowed.response.arrayBuffer())).some((name) => /^ppt\/media\/image.*\.png$/.test(name)));
+  const shared = await invoke(true);
+  assert.equal(shared.response.status, 400);
+  assert.equal(shared.downloads, 0);
 });
 
 test("unauthenticated export is rejected by the tenant route before resource or storage access", async () => {

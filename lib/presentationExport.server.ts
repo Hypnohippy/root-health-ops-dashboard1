@@ -28,15 +28,29 @@ export type PresentationExportInput = {
 function object(value: unknown): Json { return value && typeof value === "object" && !Array.isArray(value) ? value as Json : {}; }
 function text(value: unknown): string { return typeof value === "string" ? value.trim() : ""; }
 function hex(value: string) { return rgb(parseInt(value.slice(0, 2), 16) / 255, parseInt(value.slice(2, 4), 16) / 255, parseInt(value.slice(4, 6), 16) / 255); }
+const LEGACY_LAYOUTS = ["hero", "divider", "framework", "evidence", "exercise", "reflection", "summary"] as const;
+export function presentationSlideExportStyle(slideInput: unknown, hasArtwork: boolean) {
+  const stored = object(slideInput);
+  const slide = audienceSlide(slideInput);
+  const direction = creativeDirection(stored.creative_direction);
+  return {
+    layout: direction?.layout || (LEGACY_LAYOUTS.includes(slide.layout as typeof LEGACY_LAYOUTS[number]) ? slide.layout : "framework"),
+    direction,
+    // Match SolutionSlide: a valid direction explicitly set to "none" wins;
+    // legacy slides show their selected image as a low-opacity background.
+    artworkMode: direction ? direction.artwork : hasArtwork ? "legacy" : "none",
+  } as const;
+}
+
 function slideRows(input: PresentationExportInput) {
   const slides = Array.isArray(input.content?.slides) ? input.content.slides : [];
   if (!slides.length || slides.length > SLIDE_LIMIT) throw new Error("This presentation has no slides or exceeds the export limit.");
   return slides.map((raw: unknown, index: number) => {
     const slide = audienceSlide(raw);
     const stored = object(raw);
-    const direction = creativeDirection(stored.creative_direction);
-    const layout = ["hero", "divider", "framework", "evidence", "exercise", "reflection", "summary"].includes(slide.layout) ? slide.layout : "framework";
-    return { ...slide, layout, direction, notes: text(stored.speaker_notes), artwork: input.artwork?.[index] };
+    const artwork = input.artwork?.[index];
+    const style = presentationSlideExportStyle(raw, Boolean(artwork));
+    return { ...slide, ...style, notes: text(stored.speaker_notes), artwork };
   });
 }
 
@@ -67,17 +81,20 @@ function renderPptxSlide(pptx: PptxGenJS, slideData: ReturnType<typeof slideRows
   const dark = layout === "hero" || slideData.direction?.contrast === "dark";
   const bg = layout === "hero" ? COLORS.ink : layout === "divider" ? COLORS.divider : layout === "evidence" ? COLORS.evidence : layout === "exercise" || layout === "reflection" ? COLORS.exercise : layout === "summary" ? COLORS.summary : COLORS.paper;
   slide.background = { color: bg };
-  const artMode = slideData.direction?.artwork || (slideData.artwork && layout === "hero" ? "panel" : "none");
+  const artMode = slideData.artworkMode;
   if (slideData.artwork && artMode === "background") {
     addPptxArt(slide, slideData.artwork, 0, 0, WIDTH, HEIGHT);
     slide.addShape("rect", { x: 0, y: 0, w: WIDTH, h: HEIGHT, line: { color: bg, transparency: 100 }, fill: { color: dark ? COLORS.ink : COLORS.paper, transparency: 7 } });
-  } else if (slideData.artwork && (artMode === "panel" || layout === "hero")) {
+  } else if (slideData.artwork && artMode === "legacy") {
+    addPptxArt(slide, slideData.artwork, 0, 0, WIDTH, HEIGHT);
+    slide.addShape("rect", { x: 0, y: 0, w: WIDTH, h: HEIGHT, line: { color: bg, transparency: 100 }, fill: { color: bg, transparency: 88 } });
+  } else if (slideData.artwork && artMode === "panel") {
     addPptxArt(slide, slideData.artwork, 8.7, 0.55, 4.1, 5.9);
   }
 
   const titleColor = dark ? COLORS.paper : COLORS.ink;
   const bodyColor = dark ? COLORS.paper : COLORS.ink;
-  const hasPanelArt = !!slideData.artwork && (artMode === "panel" || layout === "hero");
+  const hasPanelArt = !!slideData.artwork && artMode === "panel";
   const left = 0.72;
   const textWidth = hasPanelArt ? 7.55 : 11.85;
   const kicker = layout === "evidence" ? "PROPOSED MEASUREMENT PLAN" : layout === "exercise" ? "PAUSE & REFLECT" : layout === "divider" ? `SECTION ${String(index + 1).padStart(2, "0")}` : "ROOT / LEARNING & PRACTICE";
@@ -178,23 +195,25 @@ export async function buildSlidePdf(input: PresentationExportInput): Promise<Buf
     const dark = s.layout === "hero" || s.direction?.contrast === "dark";
     const bgHex = s.layout === "hero" ? COLORS.ink : s.layout === "divider" ? COLORS.divider : s.layout === "evidence" ? COLORS.evidence : s.layout === "exercise" || s.layout === "reflection" ? COLORS.exercise : s.layout === "summary" ? COLORS.summary : COLORS.paper;
     page.drawRectangle({ x: 0, y: 0, width: PDF_WIDTH, height: PDF_HEIGHT, color: hex(bgHex) });
-    const artMode = s.direction?.artwork || (s.artwork && s.layout === "hero" ? "panel" : "none");
-    if (s.artwork && artMode !== "none") {
+    const artMode = s.artworkMode;
+    if (s.artwork && (artMode === "background" || artMode === "panel" || artMode === "legacy")) {
       const image = await pdf.embedPng(s.artwork);
-      const x = artMode === "background" ? 0 : 610;
-      const y = artMode === "background" ? 0 : 52;
-      const w = artMode === "background" ? PDF_WIDTH : 298;
-      const h = artMode === "background" ? PDF_HEIGHT : 430;
+      const fullSlide = artMode === "background" || artMode === "legacy";
+      const x = fullSlide ? 0 : 610;
+      const y = fullSlide ? 0 : 52;
+      const w = fullSlide ? PDF_WIDTH : 298;
+      const h = fullSlide ? PDF_HEIGHT : 430;
       const scale = Math.max(w / image.width, h / image.height);
       const dw = image.width * scale, dh = image.height * scale;
       const focal = s.direction?.focal === "left" ? 0 : s.direction?.focal === "right" ? 1 : 0.5;
       page.drawImage(image, { x: x - (dw - w) * focal, y: y - (dh - h) / 2, width: dw, height: dh });
       if (artMode === "background") page.drawRectangle({ x: 0, y: 0, width: PDF_WIDTH, height: PDF_HEIGHT, color: hex(dark ? COLORS.ink : COLORS.paper), opacity: 0.92 });
+      if (artMode === "legacy") page.drawRectangle({ x: 0, y: 0, width: PDF_WIDTH, height: PDF_HEIGHT, color: hex(bgHex), opacity: 0.88 });
     }
     const main = hex(dark ? COLORS.paper : COLORS.ink);
     const muted = hex(dark ? COLORS.accent : COLORS.muted);
     const left = 52;
-    const textWidth = s.artwork && (artMode === "panel" || s.layout === "hero") ? 530 : 856;
+    const textWidth = s.artwork && artMode === "panel" ? 530 : 856;
     const kicker = s.layout === "evidence" ? "PROPOSED MEASUREMENT PLAN" : s.layout === "exercise" ? "PAUSE & REFLECT" : s.layout === "divider" ? `SECTION ${String(index + 1).padStart(2, "0")}` : "ROOT / LEARNING & PRACTICE";
     pdfText(page, kicker, bold, s.layout === "divider" ? 16 : 9, left, 38, textWidth, muted, 12, 1);
     if (index === 0) {
@@ -281,6 +300,33 @@ export function extractLegacyGeneratedPresentationStoragePath(value: unknown, sl
     if (!slug(text(title)) || decoded[1] !== slug(text(title))) return null;
     const generatedFilename = /^[a-z0-9]+(?:-[a-z0-9]+)*-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.png$/i;
     if (!generatedFilename.test(decoded[2])) return null;
+    return decoded.join("/");
+  } catch { return null; }
+}
+
+/**
+ * Earlier uploads used uploaded-artwork/<resource-slug>/<slide>-<timestamp>-<uuid>.<ext>
+ * before tenant and resource IDs were added to the path. Callers must also
+ * prove that the exact URL is referenced only by the requesting organisation.
+ */
+export function extractLegacyUploadedPresentationStoragePath(value: unknown, slideInput: unknown, title: unknown, supabaseUrl: string) {
+  const slide = object(slideInput);
+  if (slide.active_image_source !== "upload" || typeof value !== "string" || value.trim() !== text(slide.uploaded_image_url)) return null;
+  try {
+    const base = new URL(supabaseUrl);
+    const url = new URL(value);
+    if (url.origin !== base.origin || url.search || url.hash || url.username || url.password) return null;
+    const prefix = "/storage/v1/object/public/resource-library-images/";
+    if (!url.pathname.startsWith(prefix)) return null;
+    const decoded = url.pathname.slice(prefix.length).split("/").map((part) => decodeURIComponent(part));
+    if (decoded.some((part) => !part || part === "." || part === ".." || /[\\/\0]/.test(part))) return null;
+    if (decoded.length !== 3 || decoded[0] !== "uploaded-artwork") return null;
+    const slug = (input: string) => input.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+    const resourceSlug = slug(text(title));
+    const slideSlug = slug(text(slide.slide_title));
+    if (!resourceSlug || decoded[1] !== resourceSlug || !slideSlug) return null;
+    const uploadedFilename = new RegExp(`^${slideSlug}-\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\\.(?:png|jpg|webp)$`, "i");
+    if (!uploadedFilename.test(decoded[2])) return null;
     return decoded.join("/");
   } catch { return null; }
 }

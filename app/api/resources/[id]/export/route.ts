@@ -6,7 +6,9 @@ import {
   buildSlidePdf,
   extractTenantStoragePath,
   extractLegacyGeneratedPresentationStoragePath,
+  extractLegacyUploadedPresentationStoragePath,
   normalizeArtwork,
+  presentationSlideExportStyle,
   resolveSlideArtworkSource,
   safePresentationFilename,
 } from "@/lib/presentationExport.server";
@@ -85,18 +87,19 @@ export const GET = withTenantRoute(async (req: NextRequest, tenant) => {
     for (const [index, raw] of resource.content.slides.entries()) {
       const source = resolveSlideArtworkSource(raw);
       if (!source) continue;
+      const exportStyle = presentationSlideExportStyle(raw, true);
+      if (exportStyle.artworkMode === "none") continue;
       let path = extractTenantStoragePath(source, tenant.organisationId, resource.id, supabaseUrl);
       if (!path) {
-        const legacyPath = extractLegacyGeneratedPresentationStoragePath(source, raw, resource.title, supabaseUrl);
+        const legacyPath = extractLegacyGeneratedPresentationStoragePath(source, raw, resource.title, supabaseUrl)
+          || extractLegacyUploadedPresentationStoragePath(source, raw, resource.title, supabaseUrl);
         if (legacyPath && await legacyArtworkIsReferencedOnlyByOrganisation(source, tenant.organisationId)) path = legacyPath;
       }
       if (!path) return NextResponse.json({ error: "A slide image is outside this organisation's resource storage." }, { status: 400 });
       const { data, error: downloadError } = await supabaseAdmin.storage.from(STORAGE_BUCKET).download(path);
       if (downloadError || !data) return NextResponse.json({ error: "Slide artwork could not be loaded for export." }, { status: 502 });
       const sourceBytes = Buffer.from(await data.arrayBuffer());
-      const direction = raw?.creative_direction;
-      const artMode = direction?.artwork || (raw?.layout === "hero" ? "panel" : "none");
-      artwork[index] = await normalizeArtwork(sourceBytes, direction?.focal, artMode === "panel" || raw?.layout === "hero");
+      artwork[index] = await normalizeArtwork(sourceBytes, exportStyle.direction?.focal, exportStyle.artworkMode === "panel");
       artworkBytes += artwork[index].byteLength;
       if (artworkBytes > MAX_NORMALIZED_ARTWORK_BYTES) {
         return NextResponse.json({ error: "This deck's artwork exceeds the safe export size. Reduce or remove some slide artwork and try again." }, { status: 413 });
