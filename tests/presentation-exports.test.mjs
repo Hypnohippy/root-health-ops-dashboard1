@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import { inflateRawSync } from "node:zlib";
+import { inflateRawSync, inflateSync } from "node:zlib";
 import sharp from "sharp";
 import { PDFDocument } from "pdf-lib";
 import ts from "typescript";
@@ -57,6 +57,14 @@ function zipNames(buffer) {
     cursor += 46 + nameLength + extraLength + commentLength;
   }
   return names;
+}
+function pdfPageContent(pdf, pageIndex) {
+  const contents = pdf.getPage(pageIndex).node.Contents();
+  const streams = contents?.asArray ? contents.asArray() : [contents];
+  return streams.map((ref) => {
+    const bytes = pdf.context.lookup(ref).getContents();
+    try { return inflateSync(bytes).toString("latin1"); } catch { return Buffer.from(bytes).toString("latin1"); }
+  }).join("\n");
 }
 
 function deck(duration, variant) {
@@ -211,7 +219,13 @@ test("eight-slide legacy artwork remains visible in editable PPTX and audience-o
   assert.match(slideOne, /<a:off x="0" y="0"/);
   assert.match(slideOne, /<a:alpha/); // artwork wash matches the legacy audience renderer's 12% image opacity.
   assert.match(slideOne, /Therapy practice section 1/); // Text remains native/editable.
-  assert.match(zipEntry(pptx, "ppt/slides/slide2.xml").toString("utf8"), /<p:pic>[\s\S]*?<a:off x="7955280" y="502920"/); // panel position
+  const panelSlide = zipEntry(pptx, "ppt/slides/slide2.xml").toString("utf8");
+  assert.match(panelSlide, /<p:pic>[\s\S]*?<a:off x="7955280" y="502920"/); // panel position
+  const panelBullet = [...panelSlide.matchAll(/<p:sp>[\s\S]*?<\/p:sp>/g)].map((match) => match[0]).find((shape) => shape.includes("Synthetic learning point 2"));
+  assert.ok(panelBullet, "panel slide retains its editable bullet text");
+  const bulletBox = panelBullet.match(/<a:xfrm[^>]*>[\s\S]*?<a:off x="(\d+)" y="(\d+)"\/><a:ext cx="(\d+)" cy="(\d+)"\/>/);
+  assert.ok(bulletBox, "panel bullet has a measurable editable text box");
+  assert.ok(Number(bulletBox[1]) + Number(bulletBox[3]) <= 7955280, "panel bullet remains left of the artwork boundary");
   assert.match(zipEntry(pptx, "ppt/slides/slide3.xml").toString("utf8"), /<p:pic>[\s\S]*?<a:off x="0" y="0"/); // modern background
   assert.doesNotMatch(zipEntry(pptx, "ppt/slides/slide4.xml").toString("utf8"), /<p:pic>/); // explicit artwork=none
   assert.match(zipEntry(pptx, "ppt/notesSlides/notesSlide1.xml").toString("utf8"), /PRIVATE FACILITATOR NOTE 1/);
@@ -221,6 +235,7 @@ test("eight-slide legacy artwork remains visible in editable PPTX and audience-o
   assert.equal(pdf.getPageCount(), 8);
   assert.deepEqual(pdf.getPage(0).getSize(), { width: 960, height: 540 });
   assert.ok((pdfBytes.toString("latin1").match(/\/Subtype \/Image/g) || []).length >= 7, "visible artwork modes are embedded in the PDF");
+  assert.match(pdfPageContent(pdf, 1), /610\s+52\s+298\s+430\s+re\s+W\s+n/, "panel artwork is clipped to its panel before text is drawn");
   assert.doesNotMatch(pdfBytes.toString("latin1"), /PRIVATE FACILITATOR NOTE 1/);
 });
 

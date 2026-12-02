@@ -1,5 +1,5 @@
 import PptxGenJS from "pptxgenjs";
-import { PDFDocument, rgb, type PDFPage, type PDFFont } from "pdf-lib";
+import { PDFDocument, rgb, pushGraphicsState, popGraphicsState, rectangle, clip, endPath, type PDFPage, type PDFFont } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import sharp from "sharp";
 import { audienceSlide } from "@/lib/presentationAudience";
@@ -113,24 +113,25 @@ function renderPptxSlide(pptx: PptxGenJS, slideData: ReturnType<typeof slideRows
     const gap = Math.min(0.76, 3.85 / Math.max(bullets.length, 1));
     bullets.forEach((bullet: string, i: number) => {
       const y = 2.22 + i * gap;
-      slide.addShape("line", { x: left, y, w: 11.85, h: 0, line: { color: COLORS.line, width: 1 } });
+      slide.addShape("line", { x: left, y, w: textWidth, h: 0, line: { color: COLORS.line, width: 1 } });
       addPptxText(slide, String(i + 1).padStart(2, "0"), { x: left + 0.12, y: y + 0.1, w: 0.55, h: 0.3, fontSize: 12, bold: true, color: COLORS.muted });
-      addPptxText(slide, bullet, { x: left + 0.82, y: y + 0.06, w: 10.7, h: Math.max(0.38, gap - 0.1), fontSize: 16, color: bodyColor, fit: "shrink", valign: "top" });
+      addPptxText(slide, bullet, { x: left + 0.82, y: y + 0.06, w: Math.min(10.7, textWidth - 0.82), h: Math.max(0.38, gap - 0.1), fontSize: 16, color: bodyColor, fit: "shrink", valign: "top" });
     });
   } else if (layout === "evidence") {
     slide.addShape("rect", { x: left, y: 2.22, w: 3.2, h: 2.65, line: { color: COLORS.line, transparency: 100 }, fill: { color: "E2DDCC" } });
     addPptxText(slide, "PLAN\nNot a measured result", { x: left + 0.23, y: 2.8, w: 2.75, h: 1.1, fontSize: 21, bold: true, color: COLORS.muted, breakLine: false, fit: "shrink" });
-    bullets.forEach((bullet: string, i: number) => addPptxText(slide, bullet, { x: 4.25, y: 2.26 + i * 0.58, w: 8.1, h: 0.46, fontSize: 16, color: bodyColor, fit: "shrink" }));
+    const evidenceTextWidth = hasPanelArt ? Math.max(1, left + textWidth - 4.25) : 8.1;
+    bullets.forEach((bullet: string, i: number) => addPptxText(slide, bullet, { x: 4.25, y: 2.26 + i * 0.58, w: evidenceTextWidth, h: 0.46, fontSize: 16, color: bodyColor, fit: "shrink" }));
   } else if (layout === "exercise") {
     const prompt = slideData.audience_prompt || bullets[0] || "Take a moment to reflect.";
-    addPptxText(slide, prompt, { x: left, y: 2.18, w: 11.65, h: 1.0, fontSize: 23, bold: true, color: bodyColor, fit: "shrink", valign: "top" });
-    bullets.filter((b: string) => b !== prompt).slice(0, 4).forEach((bullet: string, i: number) => addPptxText(slide, `${i + 1}.  ${bullet}`, { x: left + (i % 2) * 5.8, y: 3.55 + Math.floor(i / 2) * 0.78, w: 5.25, h: 0.58, fontSize: 15, color: bodyColor, fit: "shrink" }));
+    addPptxText(slide, prompt, { x: left, y: 2.18, w: hasPanelArt ? textWidth : 11.65, h: 1.0, fontSize: 23, bold: true, color: bodyColor, fit: "shrink", valign: "top" });
+    bullets.filter((b: string) => b !== prompt).slice(0, 4).forEach((bullet: string, i: number) => addPptxText(slide, `${i + 1}.  ${bullet}`, { x: hasPanelArt ? left : left + (i % 2) * 5.8, y: 3.55 + (hasPanelArt ? i : Math.floor(i / 2)) * (hasPanelArt ? 0.58 : 0.78), w: hasPanelArt ? textWidth - 0.3 : 5.25, h: hasPanelArt ? 0.48 : 0.58, fontSize: 15, color: bodyColor, fit: "shrink" }));
   } else {
     bullets.forEach((bullet: string, i: number) => {
       const y = 2.2 + i * 0.62;
-      slide.addShape("line", { x: left, y, w: 11.85, h: 0, line: { color: COLORS.line, width: 1 } });
+      slide.addShape("line", { x: left, y, w: textWidth, h: 0, line: { color: COLORS.line, width: 1 } });
       addPptxText(slide, String(i + 1).padStart(2, "0"), { x: left + 0.12, y: y + 0.12, w: 0.7, h: 0.32, fontSize: 13, color: COLORS.muted });
-      addPptxText(slide, bullet, { x: left + 1, y: y + 0.07, w: 10.7, h: 0.48, fontSize: 17, color: bodyColor, fit: "shrink" });
+      addPptxText(slide, bullet, { x: left + 1, y: y + 0.07, w: Math.min(10.7, textWidth - 1), h: 0.48, fontSize: 17, color: bodyColor, fit: "shrink" });
     });
   }
   if (slideData.audience_prompt && layout !== "exercise") {
@@ -206,14 +207,26 @@ export async function buildSlidePdf(input: PresentationExportInput): Promise<Buf
       const scale = Math.max(w / image.width, h / image.height);
       const dw = image.width * scale, dh = image.height * scale;
       const focal = s.direction?.focal === "left" ? 0 : s.direction?.focal === "right" ? 1 : 0.5;
-      page.drawImage(image, { x: x - (dw - w) * focal, y: y - (dh - h) / 2, width: dw, height: dh });
+      const imageX = x - (dw - w) * focal;
+      const imageY = y - (dh - h) / 2;
+      if (fullSlide) {
+        page.drawImage(image, { x: imageX, y: imageY, width: dw, height: dh });
+      } else {
+        page.pushOperators(pushGraphicsState(), rectangle(x, y, w, h), clip(), endPath());
+        try {
+          page.drawImage(image, { x: imageX, y: imageY, width: dw, height: dh });
+        } finally {
+          page.pushOperators(popGraphicsState());
+        }
+      }
       if (artMode === "background") page.drawRectangle({ x: 0, y: 0, width: PDF_WIDTH, height: PDF_HEIGHT, color: hex(dark ? COLORS.ink : COLORS.paper), opacity: 0.92 });
       if (artMode === "legacy") page.drawRectangle({ x: 0, y: 0, width: PDF_WIDTH, height: PDF_HEIGHT, color: hex(bgHex), opacity: 0.88 });
     }
     const main = hex(dark ? COLORS.paper : COLORS.ink);
     const muted = hex(dark ? COLORS.accent : COLORS.muted);
     const left = 52;
-    const textWidth = s.artwork && artMode === "panel" ? 530 : 856;
+    const hasPanelArt = Boolean(s.artwork && artMode === "panel");
+    const textWidth = hasPanelArt ? 530 : 856;
     const kicker = s.layout === "evidence" ? "PROPOSED MEASUREMENT PLAN" : s.layout === "exercise" ? "PAUSE & REFLECT" : s.layout === "divider" ? `SECTION ${String(index + 1).padStart(2, "0")}` : "ROOT / LEARNING & PRACTICE";
     pdfText(page, kicker, bold, s.layout === "divider" ? 16 : 9, left, 38, textWidth, muted, 12, 1);
     if (index === 0) {
@@ -225,18 +238,18 @@ export async function buildSlidePdf(input: PresentationExportInput): Promise<Buf
     if (s.layout === "evidence") {
       page.drawRectangle({ x: left, y: PDF_HEIGHT - 430, width: 235, height: 170, color: hex("E2DDCC") });
       pdfText(page, "PLAN\nNot a measured result", bold, 21, left + 18, 265, 200, muted, 29, 3);
-      s.bullets.slice(0, 7).forEach((bullet: string, i: number) => pdfText(page, bullet, regular, 16, 320, 188 + i * 39, 580, main, 20, 2));
+      s.bullets.slice(0, 7).forEach((bullet: string, i: number) => pdfText(page, bullet, regular, 16, 320, 188 + i * 39, hasPanelArt ? Math.max(1, left + textWidth - 320) : 580, main, 20, 2));
     } else if (s.layout === "framework" || s.layout === "summary") {
       s.bullets.slice(0, 7).forEach((bullet: string, i: number) => {
         const y = top + i * 44;
-        page.drawLine({ start: { x: left, y: PDF_HEIGHT - y }, end: { x: PDF_WIDTH - left, y: PDF_HEIGHT - y }, thickness: 0.7, color: hex(COLORS.line) });
+        page.drawLine({ start: { x: left, y: PDF_HEIGHT - y }, end: { x: hasPanelArt ? left + textWidth : PDF_WIDTH - left, y: PDF_HEIGHT - y }, thickness: 0.7, color: hex(COLORS.line) });
         pdfText(page, String(i + 1).padStart(2, "0"), bold, 12, left + 8, y + 8, 42, muted, 15, 1);
-        pdfText(page, bullet, regular, 16, left + 60, y + 6, 770, main, 20, 2);
+        pdfText(page, bullet, regular, 16, left + 60, y + 6, hasPanelArt ? textWidth - 60 : 770, main, 20, 2);
       });
     } else if (s.layout === "exercise") {
       const prompt = s.audience_prompt || s.bullets[0] || "Take a moment to reflect.";
-      top = pdfText(page, prompt, bold, 23, left, 185, 850, main, 29, 3) + 26;
-      s.bullets.filter((bullet: string) => bullet !== prompt).slice(0, 4).forEach((bullet: string, i: number) => pdfText(page, `${i + 1}. ${bullet}`, regular, 15, left + (i % 2) * 430, top + Math.floor(i / 2) * 68, 390, main, 20, 2));
+      top = pdfText(page, prompt, bold, 23, left, 185, hasPanelArt ? textWidth : 850, main, 29, 3) + 26;
+      s.bullets.filter((bullet: string) => bullet !== prompt).slice(0, 4).forEach((bullet: string, i: number) => pdfText(page, `${i + 1}. ${bullet}`, regular, 15, hasPanelArt ? left : left + (i % 2) * 430, top + (hasPanelArt ? i : Math.floor(i / 2)) * (hasPanelArt ? 43 : 68), hasPanelArt ? textWidth : 390, main, 20, 2));
     } else {
       s.bullets.slice(0, 7).forEach((bullet: string, i: number) => {
         pdfText(page, bullet, regular, 18, left + (s.layout === "hero" ? 10 : 0), top + i * 39, textWidth - 8, main, 24, 2);
