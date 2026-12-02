@@ -12,6 +12,7 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
 };
+const PROPOSAL_STATUSES = new Set(["pending", "in_progress", "proposal_sent", "accepted"]);
 
 export async function OPTIONS() {
   return new Response(null, {
@@ -77,9 +78,12 @@ export const GET = withTenantRoute(async (_req: Request, tenant) => {
 
 export const PATCH = withTenantRoute(async (req: Request, tenant) => {
   const body = await req.json();
-  if (!["pending", "in_progress", "proposal_sent", "accepted"].includes(body.status)) return NextResponse.json({ error: "Invalid request status." }, { status: 400 });
+  if (typeof body.status !== "string" || !PROPOSAL_STATUSES.has(body.status)) {
+    return NextResponse.json({ error: "Unsupported request status. Use pending, in_progress, proposal_sent, or accepted." }, { status: 400 });
+  }
   const { data, error } = await supabaseAdmin.from("proposal_requests").update({ status: body.status }).eq("id", body.id).eq("organisation_id", tenant.organisationId).select("id").maybeSingle();
-  if (error || !data) return NextResponse.json({ error: "Request not found or unavailable." }, { status: 404 });
+  if (error) return NextResponse.json({ error: "Unable to update request status. Check the request schema and retry." }, { status: 503 });
+  if (!data) return NextResponse.json({ error: "Request not found in this organisation." }, { status: 404 });
   return NextResponse.json({ success: true });
 }, { write: true });
 
