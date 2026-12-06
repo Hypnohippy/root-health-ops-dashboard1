@@ -6,13 +6,14 @@ import { generationMessages, type GenerationProfile } from "@/lib/tenantGenerati
 type TenantContext = Awaited<ReturnType<typeof requireOrganisation>> & {
   profile: GenerationProfile | null;
   messages: ReturnType<typeof generationMessages>;
+  requestBody?: Record<string, unknown>;
 };
 
 // Resolve before any route handler can read tenant history, spend AI credits or
 // mutate data. Never infer ownership from a target/experiment supplied by a caller.
 export function withTenantRoute<R extends Request>(
   handler: (req: R, tenant: TenantContext) => Promise<Response>,
-  options: { generation?: boolean; write?: boolean } = {},
+  options: { generation?: boolean; write?: boolean; includeRequestBody?: boolean } = {},
 ) {
   return async (req: R) => {
     try {
@@ -36,7 +37,12 @@ export function withTenantRoute<R extends Request>(
       const profile = options.generation ? await getOrganisationGenerationProfile(tenant.organisationId) : null;
       const subjects = [body.subject, body.topic, body.scenario, body.prompt, body.sourceText, body.audience, body.title, body.notes, body.idea, body.name, body.goal, body.slideTitle, body.presentationTitle]
         .filter(value => typeof value === "string").join("\n");
-      return await handler(req, { ...tenant, profile, messages: profile ? generationMessages(profile, subjects) : [] });
+      return await handler(req, {
+        ...tenant,
+        profile,
+        messages: profile ? generationMessages(profile, subjects) : [],
+        ...(options.includeRequestBody ? { requestBody: body } : {}),
+      });
     } catch (error) {
       return accessErrorResponse(error) || NextResponse.json({ success: false, error: "Unable to complete this organisation request." }, { status: 503 });
     }
