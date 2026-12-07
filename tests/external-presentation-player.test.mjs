@@ -41,7 +41,7 @@ test("snapshot freezes original creative slide content while audience projection
   assert.equal(snapshot.presenterSlides[0].notes, "Private: allow reflection");
 });
 
-test("canonical snapshot preserves Root Calm audience purpose and sends de-identified commissioning brief plus Professional cues only to presenter", () => {
+test("canonical snapshot keeps audience content allowlisted and sends de-identified commissioning brief plus Professional cues only to presenter", () => {
   const canonicalResource = structuredClone(rawResource);
   canonicalResource.content = {
     ...canonicalResource.content,
@@ -59,7 +59,7 @@ test("canonical snapshot preserves Root Calm audience purpose and sends de-ident
   };
   const snapshot = helpers.buildExternalSnapshot({ resource: canonicalResource, organisationId: org, supabaseUrl, deliveryId, artworkPaths: { "0": `${deliveryId}/0.png` } });
   assert.equal(snapshot.objective, "Practise safe conversations at work");
-  assert.equal(snapshot.audience.content.slides[0].purpose, "Teach a pause");
+  assert.equal(snapshot.audience.content.slides[0].purpose, undefined);
   assert.equal(snapshot.audience.content.slides[0].canonical_source_brief, undefined);
   assert.match(snapshot.consultantBrief.employerContext, /Fictional commissioning brief/);
   assert.match(snapshot.consultantBrief.selectionRationale, /disrupted breaks/);
@@ -299,7 +299,7 @@ test("external presenter exposes private guidance modes and consultant brief wit
 test("canonical Root Presenter links to scoped external delivery controls only in presenter mode", () => {
   const source = fs.readFileSync("app/dashboard/resources/canonical/[id]/CanonicalPlayer.tsx", "utf8");
   assert.match(source, /import ExternalDeliveryAction from "\.\.\/\.\.\/ExternalDeliveryAction"/);
-  assert.match(source, /view === "presenter" && !printAll && <div[^>]*><ExternalDeliveryAction resourceId=\{resourceId\}/);
+  assert.match(source, /view === "presenter" && !fictionalDemo && <div[^>]*><ExternalDeliveryAction resourceId=\{resourceId\}/);
   assert.doesNotMatch(source, /ExternalDeliveryAction[^\n]*Audience/);
 });
 

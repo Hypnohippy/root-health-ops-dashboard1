@@ -248,3 +248,16 @@ test("canonical generation prompt preserves V2 evaluation ownership and forbids 
   assert.match(prompt, /never report them as achieved outcomes/);
   assert.match(prompt, /Never invent workforce findings/);
 });
+
+test("Resources launches one canonical Root presenter/audience pair and retains legacy controls for older records", () => {
+  const source = fs.readFileSync("app/dashboard/resources/page.tsx", "utf8");
+  assert.match(source, /CANONICAL_PRESENTATION_ENABLED && \(selected as Resource\)\.content\?\.canonical_educational_plan\s*\?/);
+  assert.match(source, /view=presenter&organisationId=/);
+  assert.match(source, /view=audience&organisationId=/);
+  assert.match(source, /Open Root Presenter View/);
+  assert.match(source, /Open Root Audience View/);
+  assert.match(source, /Open presenter console/);
+  assert.match(source, /Open audience screen/);
+  assert.doesNotMatch(source, /Open canonical presenter pilot/);
+  assert.doesNotMatch(source, /fictional-hospitality-acceptance/);
+});

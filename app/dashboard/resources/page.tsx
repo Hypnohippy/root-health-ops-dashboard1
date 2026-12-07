@@ -2395,7 +2395,7 @@ STYLE:
         setCanonicalUnitRepairIssues([]);
         }
         const stageRequest = async (stageBody: any) => {
-          const response = await tenantFetch(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, ...stageBody, diagnosticTag: "fictional-hospitality-acceptance" }) });
+          const response = await tenantFetch(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, ...stageBody }) });
           const result = await response.json().catch(() => null);
           if (!response.ok || !result?.success) {
             if (stageBody.canonicalStage === "units" && Array.isArray(result?.assessment?.issues)) {
@@ -4680,45 +4680,57 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
                       </button>
                     ) : null}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const resource = selected as Resource;
-                        cachePresentationResource(resource);
-                        window.open(
-                          `/dashboard/resources/present/${resource.id}?organisationId=${organisationId}`,
-                          "_blank"
-                        );
-                      }}
-                      className="rounded-full border border-slate-600 bg-slate-900 px-3 py-1.5 text-xs text-slate-100 hover:bg-white/10"
-                    >
-                      Open audience screen
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const resource = selected as Resource;
-                        cachePresentationResource(resource);
-                        window.open(
-                          `/dashboard/resources/presenter/${resource.id}?organisationId=${organisationId}`,
-                          "_blank"
-                        );
-                      }}
-                      className="rounded-full border border-slate-600 bg-slate-900 px-3 py-1.5 text-xs text-slate-100 hover:bg-white/10"
-                    >
-                      Open presenter console
-                    </button>
-                    {CANONICAL_PRESENTATION_ENABLED ? (
-                      <a
-                        href={`/dashboard/resources/canonical/${(selected as Resource).id}?view=presenter&organisationId=${encodeURIComponent(organisationId || "")}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-full border border-teal-500/50 bg-teal-500/10 px-3 py-1.5 text-xs font-semibold text-teal-100 hover:bg-teal-500/20"
-                      >
-                        Open canonical presenter pilot
-                      </a>
-                    ) : null}
+                    {CANONICAL_PRESENTATION_ENABLED && (selected as Resource).content?.canonical_educational_plan ? (
+                      <>
+                        <a
+                          href={`/dashboard/resources/canonical/${(selected as Resource).id}?view=presenter&organisationId=${encodeURIComponent(organisationId || "")}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-full border border-teal-500/50 bg-teal-500/10 px-3 py-1.5 text-xs font-semibold text-teal-100 hover:bg-teal-500/20"
+                        >
+                          Open Root Presenter View
+                        </a>
+                        <a
+                          href={`/dashboard/resources/canonical/${(selected as Resource).id}?view=audience&organisationId=${encodeURIComponent(organisationId || "")}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="rounded-full border border-slate-600 bg-slate-900 px-3 py-1.5 text-xs text-slate-100 hover:bg-white/10"
+                        >
+                          Open Root Audience View
+                        </a>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const resource = selected as Resource;
+                            cachePresentationResource(resource);
+                            window.open(
+                              `/dashboard/resources/present/${resource.id}?organisationId=${organisationId}`,
+                              "_blank"
+                            );
+                          }}
+                          className="rounded-full border border-slate-600 bg-slate-900 px-3 py-1.5 text-xs text-slate-100 hover:bg-white/10"
+                        >
+                          Open audience screen
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const resource = selected as Resource;
+                            cachePresentationResource(resource);
+                            window.open(
+                              `/dashboard/resources/presenter/${resource.id}?organisationId=${organisationId}`,
+                              "_blank"
+                            );
+                          }}
+                          className="rounded-full border border-slate-600 bg-slate-900 px-3 py-1.5 text-xs text-slate-100 hover:bg-white/10"
+                        >
+                          Open presenter console
+                        </button>
+                      </>
+                    )}
                   </div>
                 ) : null}
 

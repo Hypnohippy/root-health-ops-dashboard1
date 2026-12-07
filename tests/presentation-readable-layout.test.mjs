@@ -16,15 +16,15 @@ function loadTs(file, mocks = {}) {
 
 const geometry = loadTs("lib/presentationCanonical/layouts.ts");
 
-test("all six compositions keep editable text and the audience prompt outside the artwork bounds", () => {
+test("all six compositions keep editable text and the audience prompt in the text-safe column", () => {
   const g = geometry.PRESENTATION_GEOMETRY;
   assert.ok(g.textColumn.right < g.artworkPanel.x, "text column must not touch the artwork panel");
   assert.ok(g.audiencePrompt.x + g.audiencePrompt.width < g.artworkPanel.x, "audience prompt must remain in the text-safe column");
-  assert.ok(g.audiencePrompt.y > g.artworkPanel.y + g.artworkPanel.height, "prompt must sit below, not over, the 3:2 panel artwork");
+  assert.ok(g.audiencePrompt.y >= g.margin.top, "audience prompt must remain inside the slide's top safe area");
   assert.ok(g.audiencePrompt.y + g.audiencePrompt.height < g.footer.y, "prompt must not collide with the slide footer");
   for (const layout of Object.keys(geometry.PRESENTATION_LAYOUTS)) {
     assert.ok(geometry.PRESENTATION_LAYOUTS[layout], `layout ${layout} has shared geometry`);
-    assert.ok(g.artworkPanel.x + g.artworkPanel.width < g.page.width - g.margin.right, `${layout} leaves a right gutter`);
+    assert.ok(g.artworkPanel.x + g.artworkPanel.width <= g.page.width, `${layout} keeps the edge-to-edge panel inside the slide`);
   }
 });
 
