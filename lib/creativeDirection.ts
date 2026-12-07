@@ -19,7 +19,9 @@ export function creativeDirection(value: unknown) {
   };
 }
 export function rootCreative(layout: string) {
-  return creativeDirection({ ...ROOT_PRESET, layout: layout === "reflection" ? "exercise" : layout, artwork: layout === "hero" ? "panel" : "none", focal: "center", contrast: "light" })!;
+  const normalizedLayout = layout === "reflection" ? "exercise" : layout;
+  const lightCanvas = normalizedLayout === "divider" || normalizedLayout === "evidence";
+  return creativeDirection({ ...ROOT_PRESET, layout: normalizedLayout, artwork: layout === "hero" ? "panel" : "none", focal: "center", contrast: lightCanvas ? "light" : "dark" })!;
 }
 // Headings may arrive as Markdown. Render plain text, never generated HTML.
 export function presenterSections(value: unknown) {

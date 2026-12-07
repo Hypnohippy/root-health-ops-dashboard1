@@ -3,12 +3,13 @@ type Json = Record<string, unknown>;
 const object = (value: unknown): Json => value && typeof value === "object" && !Array.isArray(value) ? value as Json : {};
 const string = (value: unknown) => typeof value === "string" ? value : "";
 // Allowlist, not a blacklist. No source request, internal recommendation or notes.
-export function audienceSlide(input: unknown) {
+export function audienceSlide(input: unknown, includePurpose = false) {
   const s = object(input);
   return {
     slide_title: string(s.slide_title), layout: string(s.layout),
     bullets: Array.isArray(s.bullets) ? s.bullets.filter(v => typeof v === "string") : [],
     audience_prompt: string(s.audience_prompt),
+    ...(includePurpose ? { purpose: string(s.purpose || s.slide_goal) } : {}),
     generated_image_url: string(s.generated_image_url), uploaded_image_url: string(s.uploaded_image_url),
     active_image_source: string(s.active_image_source),
     ...(creativeDirection(s.creative_direction) ? { creative_direction: creativeDirection(s.creative_direction) } : {}),
@@ -18,7 +19,7 @@ export function audienceResource(input: unknown) {
   const r = object(input), c = object(r.content);
   return { id: string(r.id), title: string(r.title), resource_type: string(r.resource_type),
     created_at: string(r.created_at), updated_at: string(r.updated_at),
-    content: { ...(creativeDirection(c.creative_direction) ? { creative_direction: creativeDirection(c.creative_direction) } : {}), slides: Array.isArray(c.slides) ? c.slides.map(audienceSlide) : [] } };
+    content: { ...(creativeDirection(c.creative_direction) ? { creative_direction: creativeDirection(c.creative_direction) } : {}), slides: Array.isArray(c.slides) ? c.slides.map(slide => audienceSlide(slide)) : [] } };
 }
 export function withSolutionLayouts(input: unknown, measurement: string) {
   const p = object(input);

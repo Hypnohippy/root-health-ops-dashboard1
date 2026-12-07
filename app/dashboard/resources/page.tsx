@@ -6,6 +6,8 @@ import "./resources.css";
 import SolutionSlide from "./SolutionSlide";
 import { audienceSlide } from "@/lib/presentationAudience";
 import ResourceOrigin from "./ResourceOrigin";
+import { sourceBriefFromCreator } from "@/lib/presentationCanonical/model";
+import { requestedSlideCountRangeFromBrief } from "@/lib/presentationCanonical/generation";
 
 import { tenantFetch } from "@/lib/tenantFetch";
 
@@ -66,6 +68,8 @@ type FillLevel = "skeleton" | "draft" | "ready";
 type PresentationMode = "audience" | "presenter";
 type PresentationTheme = "calm" | "corporate" | "warm" | "dark";
 type ActiveImageSource = "" | "ai" | "upload";
+
+const CANONICAL_PRESENTATION_ENABLED = process.env.NEXT_PUBLIC_CANONICAL_PRESENTATION_ENABLED === "true";
 
 type ArtPreset = {
   key: string;
@@ -178,6 +182,28 @@ function getSafeSlide(slide: any) {
   next.artwork_generated_at = next.artwork_generated_at || null;
 
   return next;
+}
+
+function canonicalArtworkContext(content: unknown) {
+  const root = content && typeof content === "object" ? content as Record<string, unknown> : {};
+  const brief = root.canonical_source_brief && typeof root.canonical_source_brief === "object"
+    ? root.canonical_source_brief as Record<string, unknown>
+    : {};
+  const values = brief.version === 1 && brief.values && typeof brief.values === "object"
+    ? brief.values as Record<string, unknown>
+    : {};
+  const limited = (value: unknown, max = 900) => String(value || "").trim().slice(0, max);
+  return {
+    topic: limited(values.topic, 180),
+    audience: limited(values.audience, 240),
+    audienceKnowledgeLevel: limited(values.audienceKnowledgeLevel, 40),
+    learnerAudience: limited(values.learnerAudience, 180),
+    deliveryContext: limited(values.deliveryContext, 180),
+    duration: limited(values.duration, 80),
+    requirements: limited(values.requirements, 900),
+    evidenceContext: limited(values.evidenceContext, 700),
+    intendedOutcomes: limited(values.intendedOutcomes, 700),
+  };
 }
 function upgradeLegacyResourceContent(content: any) {
   const next = isObjectLike(content) ? deepClone(content) : {};
@@ -793,6 +819,16 @@ const [creatorInstructorType, setCreatorInstructorType] =
   useState("educator");
 const [creatorLearnerAudience, setCreatorLearnerAudience] =
   useState("members of the public");
+const [creatorAudienceKnowledgeLevel, setCreatorAudienceKnowledgeLevel] =
+  useState<"beginner" | "experienced" | "instructor">("beginner");
+const [creatorEmployerName, setCreatorEmployerName] = useState("");
+const [creatorEmployerContext, setCreatorEmployerContext] = useState("");
+const [creatorConsultantContext, setCreatorConsultantContext] = useState("");
+const [creatorConsultantRationale, setCreatorConsultantRationale] = useState("");
+const [creatorConsultantShareApproved, setCreatorConsultantShareApproved] = useState(false);
+const [creatorDeliveryArrangements, setCreatorDeliveryArrangements] = useState("");
+const [creatorSourceReference, setCreatorSourceReference] = useState("");
+const [creatorAggregateContextConfirmed, setCreatorAggregateContextConfirmed] = useState(false);
 const [creatorDeliveryContext, setCreatorDeliveryContext] =
   useState("workshop");
 const [creatorNotes, setCreatorNotes] = useState("");
@@ -800,6 +836,11 @@ const [creatorTone, setCreatorTone] = useState("calm and professional");
 const [creatorDuration, setCreatorDuration] = useState("30 mins");
   const [creatorFillLevel, setCreatorFillLevel] =
     useState<FillLevel>("draft");
+  const [canonicalPlanDraft, setCanonicalPlanDraft] = useState<any>(null);
+  const [canonicalUnitsDraft, setCanonicalUnitsDraft] = useState<Record<number, any>>({});
+  const [canonicalArtworkDrafts, setCanonicalArtworkDrafts] = useState<Record<number, any>>({});
+  const [canonicalDraftKey, setCanonicalDraftKey] = useState("");
+  const [canonicalUnitRepairIssues, setCanonicalUnitRepairIssues] = useState<any[]>([]);
 
   const [editMode, setEditMode] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
@@ -814,7 +855,9 @@ const [slideImproveInputs, setSlideImproveInputs] = useState<
   Record<string, string>
 >({});
 const [presentationImproveInput, setPresentationImproveInput] = useState("");
+const [pendingAiProposal, setPendingAiProposal] = useState<{ resource: Resource; content: any; summary: string; previewUrl?: string } | null>(null);
 const [improvingPresentation, setImprovingPresentation] = useState(false);
+const [improvingPresenterGuidance, setImprovingPresenterGuidance] = useState(false);
 const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   async function loadOrganisation() {
     try {
@@ -913,6 +956,12 @@ const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
       );
 
       setCreatorAudience(seed.audience || "Workplace audience");
+      setCreatorEmployerName(typeof seed.employerName === "string" ? seed.employerName : "");
+      setCreatorEmployerContext(typeof seed.employerContext === "string" ? seed.employerContext : "");
+      setCreatorConsultantContext(typeof seed.consultantContext === "string" ? seed.consultantContext : "");
+      setCreatorConsultantRationale(typeof seed.consultantRationale === "string" ? seed.consultantRationale : "");
+      setCreatorConsultantShareApproved(seed.consultantShareApproved === true);
+      setCreatorDeliveryArrangements(typeof seed.deliveryArrangements === "string" ? seed.deliveryArrangements : "");
       setCreatorDuration(seed.duration || "45 minutes");
       setCreatorInstructorType("workplace trainer");
       setCreatorLearnerAudience("companies or workplace teams");
@@ -1242,9 +1291,13 @@ function isTemplate(item: any): item is StarterTemplate {
   async function persistResourceContent(
     resource: Resource,
     nextContent: any,
-    successMessage: string
+    successMessage: string,
+    options: { throwOnFailure?: boolean } = {}
   ) {
-    if (!organisationId) return;
+    if (!organisationId) {
+      if (options.throwOnFailure) throw new Error("resource_save_missing_organisation");
+      return;
+    }
 
     setBusyAction(`save:${resource.id}`);
     setError(null);
@@ -1264,7 +1317,9 @@ function isTemplate(item: any): item is StarterTemplate {
       const data = await res.json().catch(() => null);
 
       if (!res.ok || !data?.success) {
-        throw new Error(data?.error || "Failed to save resource");
+        const failure = new Error("Resource save failed.") as Error & { httpStatus?: number };
+        failure.httpStatus = res.status;
+        throw failure;
       }
 
       const updated = data?.resource || null;
@@ -1285,6 +1340,7 @@ function isTemplate(item: any): item is StarterTemplate {
 
       setToast(successMessage);
     } catch (e: any) {
+      if (options.throwOnFailure) throw e;
       setError(e?.message || "Failed to save resource");
     } finally {
       setBusyAction(null);
@@ -1364,13 +1420,20 @@ function isTemplate(item: any): item is StarterTemplate {
           presentationAudienceTakeaway: String(
             content?.audience_takeaway || ""
           ).trim(),
-          slideTitle: String(slide?.slide_title || "").trim(),
+          canonicalPresentationVersion: content?.canonical_educational_plan ? "root-presentation/2" : undefined,
+          commissioningContext: canonicalArtworkContext(content),
+          slideLayout: String(slide?.layout || "").trim(),
+          artworkPlacement: slide?.creative_direction?.artwork === "background" ? "background" : "panel",
+          slideTitle: String(slide?.slide_title || slide?.title || slide?.heading || "").trim(),
           slideGoal: String(slide?.slide_goal || "").trim(),
           bullets: Array.isArray(slide?.bullets) ? slide.bullets : [],
           speakerNotes: String(slide?.speaker_notes || "").trim(),
           audiencePrompt: String(slide?.audience_prompt || "").trim(),
           visualDirection: String(slide?.visual_direction || "").trim(),
           imagePrompt: String(slide?.image_prompt || "").trim(),
+          artworkDirection: String(slide?.educational_design?.artwork_direction || "").trim(),
+          textSafeArea: String(slide?.educational_design?.composition?.text_safe_area || "").trim(),
+          contrastTreatment: String(slide?.educational_design?.composition?.contrast_treatment || "").trim(),
           theme: presentationTheme,
         }),
       });
@@ -1386,18 +1449,12 @@ function isTemplate(item: any): item is StarterTemplate {
         throw new Error("No image URL was returned.");
       }
 
-      await persistSlidePatch(
-        resource,
-        slideIndex,
-       {
+      const imagePatch = {
   generated_image_url: nextImageUrl,
   generated_image_prompt: String(data?.imagePrompt || "").trim(),
   generated_image_status: "ready",
   generated_image_source: "ai",
-  active_image_source:
-    slide.uploaded_image_url && slide.active_image_source === "upload"
-      ? "upload"
-      : "ai",
+  active_image_source: "ai",
   artwork_label: String(
     data?.artworkLabel || slide?.artwork_label || ""
   ).trim(),
@@ -1411,9 +1468,10 @@ function isTemplate(item: any): item is StarterTemplate {
             data?.imagePrompt || slide?.image_prompt || ""
           ).trim(),
           artwork_generated_at: new Date().toISOString(),
-        },
-        `Slide ${slideIndex + 1} image generated ✅`
-      );
+        };
+      const proposedContent = deepClone(content);
+      proposedContent.slides[slideIndex] = { ...slide, ...imagePatch };
+      setPendingAiProposal({ resource, content: proposedContent, summary: `Preview replacement artwork for slide ${slideIndex + 1}. The currently approved artwork and teaching content remain saved unless you accept this image.`, previewUrl: nextImageUrl });
     } catch (e: any) {
       setError(e?.message || "Failed to generate image");
     } finally {
@@ -1440,6 +1498,8 @@ function isTemplate(item: any): item is StarterTemplate {
 
       const slide = getSafeSlide(currentSlides[i]);
       if (!slide) continue;
+      const slideTitle = String(slide?.slide_title || slide?.title || slide?.heading || "").trim();
+      if (!slideTitle) throw new Error(`Artwork generation stopped at slide ${i + 1}: the saved slide has no title.`);
 
       const res = await tenantFetch("/api/ai/slide-image", {
         method: "POST",
@@ -1455,13 +1515,20 @@ function isTemplate(item: any): item is StarterTemplate {
           presentationAudienceTakeaway: String(
             latestResource?.content?.audience_takeaway || ""
           ).trim(),
-          slideTitle: String(slide?.slide_title || "").trim(),
+          canonicalPresentationVersion: latestResource?.content?.canonical_educational_plan ? "root-presentation/2" : undefined,
+          commissioningContext: canonicalArtworkContext(latestResource?.content || {}),
+          slideLayout: String(slide?.layout || "").trim(),
+          artworkPlacement: slide?.creative_direction?.artwork === "background" ? "background" : "panel",
+          slideTitle,
           slideGoal: String(slide?.slide_goal || "").trim(),
           bullets: Array.isArray(slide?.bullets) ? slide.bullets : [],
           speakerNotes: String(slide?.speaker_notes || "").trim(),
           audiencePrompt: String(slide?.audience_prompt || "").trim(),
           visualDirection: String(slide?.visual_direction || "").trim(),
           imagePrompt: String(slide?.image_prompt || "").trim(),
+          artworkDirection: String(slide?.educational_design?.artwork_direction || "").trim(),
+          textSafeArea: String(slide?.educational_design?.composition?.text_safe_area || "").trim(),
+          contrastTreatment: String(slide?.educational_design?.composition?.contrast_treatment || "").trim(),
           theme: presentationTheme,
         }),
       });
@@ -1470,7 +1537,7 @@ function isTemplate(item: any): item is StarterTemplate {
 
       if (!res.ok || !data?.success) {
         throw new Error(
-          data?.error || `Failed to generate image for slide ${i + 1}`
+          `Slide ${i + 1}: ${data?.error || "artwork generation failed"}`
         );
       }
 
@@ -1556,10 +1623,7 @@ async function improveSlide(resource: Resource, slideIndex: number) {
       throw new Error(data?.error || "Failed to improve slide");
     }
 
-    await persistSlidePatch(
-      resource,
-      slideIndex,
-      {
+    const patch = {
         slide_title: String(data.slide.slide_title || "").trim(),
         slide_goal: String(data.slide.slide_goal || "").trim(),
         bullets: Array.isArray(data.slide.bullets) ? data.slide.bullets : [],
@@ -1569,9 +1633,22 @@ async function improveSlide(resource: Resource, slideIndex: number) {
         image_prompt: String(data.slide.image_prompt || "").trim(),
         artwork_label: String(data.slide.artwork_label || "").trim(),
         artwork_chip: String(data.slide.artwork_chip || "").trim(),
-      },
-      `Slide ${slideIndex + 1} improved ✅`
-    );
+      };
+    const nextContent = deepClone(content);
+    const original = nextContent.slides[slideIndex];
+    const canonical = Boolean(original?.educational_design);
+    nextContent.slides[slideIndex] = {
+      ...original, ...patch,
+      ...(canonical ? {
+        // Preserve approved guidance and image assets until the user reviews the text proposal.
+        speaker_notes: original.speaker_notes,
+        generated_image_url: original.generated_image_url,
+        uploaded_image_url: original.uploaded_image_url,
+        educational_design: original.educational_design,
+        canonical_review_flags: ["review_teaching_guidance", "review_learning_objective", "review_artwork_direction"],
+      } : {}),
+    };
+    setPendingAiProposal({ resource, content: nextContent, summary: `Proposed changes for slide ${slideIndex + 1}. Existing artwork and private guidance are preserved; review them for consistency after acceptance.` });
 
     setSlideImproveInputs((prev) => ({
       ...prev,
@@ -1604,9 +1681,9 @@ async function improvePresentation(resource: Resource) {
 
   try {
     const res = await tenantFetch("/api/ai/improve-presentation", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
         title: resource.title,
         objective: String(content?.objective || "").trim(),
         promise: String(content?.promise || "").trim(),
@@ -1624,36 +1701,140 @@ async function improvePresentation(resource: Resource) {
       throw new Error(data?.error || "Failed to improve presentation");
     }
 
+    const returnedSlides = Array.isArray(data.presentation.slides) ? data.presentation.slides : content.slides;
+    const isCanonicalResource = Boolean(content?.canonical_educational_plan);
     const nextContent = {
       ...content,
-      objective: String(data.presentation.objective || "").trim(),
-      audience_takeaway: String(
-        data.presentation.audience_takeaway || ""
-      ).trim(),
+      objective: isCanonicalResource ? content.objective : String(data.presentation.objective || "").trim(),
+      audience_takeaway: isCanonicalResource ? content.audience_takeaway : String(data.presentation.audience_takeaway || "").trim(),
       presentation_style: String(
         data.presentation.presentation_style || ""
       ).trim(),
       closing_invitation: String(
         data.presentation.closing_invitation || ""
       ).trim(),
-      slides: Array.isArray(data.presentation.slides)
-        ? data.presentation.slides
-        : Array.isArray(content?.slides)
-        ? content.slides
-        : [],
+      ...(isCanonicalResource ? { canonical_review_flags: ["review_objectives_and_learning_consistency"] } : {}),
+      slides: returnedSlides.map((candidate: any, index: number) => {
+        const original = content.slides[index] || {};
+        if (!original.educational_design) return candidate;
+        return { ...original, ...candidate,
+          speaker_notes: original.speaker_notes,
+          generated_image_url: original.generated_image_url, uploaded_image_url: original.uploaded_image_url,
+          educational_design: original.educational_design, creative_direction: original.creative_direction,
+          canonical_review_flags: ["review_teaching_guidance", "review_learning_objectives", "review_artwork_direction"],
+        };
+      }),
     };
-
-    await persistResourceContent(
-      resource,
-      nextContent,
-      "Presentation improved ✅"
-    );
+    setPendingAiProposal({ resource, content: nextContent, summary: "Review the proposed audience-facing changes. Canonical learning objectives, private teaching guidance, layout and approved artwork are preserved; consistency flags identify guidance that may need manual review." });
 
     setPresentationImproveInput("");
   } catch (e: any) {
     setError(e?.message || "Failed to improve presentation");
   } finally {
     setImprovingPresentation(false);
+  }
+}
+
+async function acceptAiProposal() {
+  if (!pendingAiProposal) return;
+  const { resource, content } = pendingAiProposal;
+  const history = Array.isArray(resource.content?.canonical_ai_history) ? resource.content.canonical_ai_history : [];
+  const previousApproved = deepClone(resource.content || {});
+  delete previousApproved.canonical_ai_history;
+  const nextContent = { ...pendingAiProposal.content, canonical_ai_history: [...history, { content: previousApproved, acceptedAt: new Date().toISOString() }].slice(-3) };
+  await persistResourceContent(resource, nextContent, "AI proposal accepted; prior approved versions remain available to revert ✅", { throwOnFailure: true });
+  setPendingAiProposal(null);
+}
+
+async function revertLastAiProposal(resource: Resource) {
+  const content = deepClone(resource.content || {});
+  const history = Array.isArray(content.canonical_ai_history) ? content.canonical_ai_history : [];
+  const previous = history.at(-1);
+  if (!previous?.content) return;
+  await persistResourceContent(resource, { ...previous.content, canonical_ai_history: history.slice(0, -1) }, "Reverted to the previous approved presentation ✅", { throwOnFailure: true });
+}
+
+async function improvePresenterGuidance(resource: Resource) {
+  const content = deepClone(resource.content || {});
+  const slides = Array.isArray(content?.slides) ? content.slides : [];
+  const brief = content?.canonical_source_brief?.values || {};
+  if (!organisationId || !slides.length || content?.canonical_source_brief?.version !== 1) {
+    setError("Notes-only guidance regeneration requires a saved canonical presentation and its commissioning brief.");
+    return;
+  }
+
+  setImprovingPresenterGuidance(true);
+  setError(null);
+  setToast(null);
+  try {
+    let res: Response;
+    try {
+      res = await tenantFetch("/api/ai/improve-presentation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        presenterGuidanceOnly: true,
+        title: resource.title,
+        objective: content.objective,
+        audience: brief.audience || content.audience,
+        audienceKnowledgeLevel: brief.audienceKnowledgeLevel || "beginner",
+        instructor: brief.instructorType,
+        deliveryContext: brief.deliveryContext,
+        duration: brief.duration || content.duration,
+        requirements: brief.requirements,
+        evidenceContext: brief.evidenceContext,
+        intendedOutcomes: brief.intendedOutcomes,
+        slides: slides.map((slide: any) => ({
+          slide_title: slide.slide_title,
+          slide_goal: slide.slide_goal,
+          bullets: slide.bullets,
+          audience_prompt: slide.audience_prompt,
+          layout: slide.layout,
+        })),
+        }),
+      });
+    } catch {
+      throw new Error("Guidance failed at local_api_request (local_api_transport; HTTP unavailable). Existing notes were not changed.");
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success || !Array.isArray(data?.guidance?.slides) || data.guidance.slides.length !== slides.length) {
+      const diagnostic = data?.diagnostic && typeof data.diagnostic === "object" ? data.diagnostic : {};
+      const statusCategory = res.status === 401 || res.status === 403
+        ? "authentication_or_tenant_access"
+        : res.status === 400
+          ? "request_validation"
+          : res.status >= 500
+            ? "local_api_failure"
+            : "incomplete_response";
+      const operation = typeof diagnostic.operation === "string" ? diagnostic.operation : "local_api_request";
+      const category = typeof diagnostic.category === "string" ? diagnostic.category : statusCategory;
+      const diagnosticStatus = Number.isInteger(diagnostic.status)
+        ? operation === "openai_responses_create" ? `; provider HTTP ${diagnostic.status}` : `; stage HTTP ${diagnostic.status}`
+        : "";
+      throw new Error(`Guidance failed at ${operation} (${category}${diagnosticStatus}; local API HTTP ${res.status}). Existing notes were not changed.`);
+    }
+
+    const nextContent = {
+      ...content,
+      presenter_guidance_readiness: data.readiness,
+      slides: slides.map((slideValue: unknown, index: number) => ({
+        ...(slideValue && typeof slideValue === "object" ? slideValue as Record<string, unknown> : {}),
+        speaker_notes: String(data.guidance.slides[index]?.speaker_notes || "").trim(),
+      })),
+    };
+    await persistResourceContent(resource, nextContent, "Presenter guidance updated; review before novice-led delivery ✅", { throwOnFailure: true });
+  } catch (error: unknown) {
+    if (error instanceof Error && "httpStatus" in error) {
+      setError(`Guidance reached resource_save but was not confirmed (resource_save_failed; HTTP ${(error as Error & { httpStatus?: number }).httpStatus}). Refresh the saved resource before retrying.`);
+    } else if (error instanceof Error && error.message === "resource_save_missing_organisation") {
+      setError("Guidance was generated but not saved (resource_save_missing_organisation). Existing notes were not changed.");
+    } else if (error instanceof TypeError) {
+      setError("Guidance save failed at resource_save (resource_save_transport; HTTP unavailable). Refresh the saved resource before retrying.");
+    } else {
+      setError("Guidance failed before its save was confirmed (client_request_failed). Refresh the saved resource before retrying.");
+    }
+  } finally {
+    setImprovingPresenterGuidance(false);
   }
 }
   async function uploadSlideArtwork(
@@ -2107,6 +2288,11 @@ async function createProgramme() {
       return;
     }
 
+    if (CANONICAL_PRESENTATION_ENABLED && creatorType === "presentation" && !creatorAggregateContextConfirmed) {
+      setError("Confirm that the brief contains only authorised aggregate organisational context and no identifiable employee information.");
+      return;
+    }
+
     setBusyAction("create-resource");
     setError(null);
 
@@ -2128,6 +2314,15 @@ let body: any = {
   tone: creatorTone.trim(),
   fillLevel: creatorFillLevel,
 };
+
+if (creatorType === "presentation" && CANONICAL_PRESENTATION_ENABLED) {
+  body.canonicalPresentationVersion = "root-presentation/2";
+  body.audienceKnowledgeLevel = creatorAudienceKnowledgeLevel;
+  body.aggregateContextConfirmed = creatorAggregateContextConfirmed;
+  body.sourceReference = creatorSourceReference.trim();
+  const requestedSlideCountRange = requestedSlideCountRangeFromBrief(`${body.goal}\n${body.notes}`);
+  if (requestedSlideCountRange) body.requestedSlideCountRange = requestedSlideCountRange;
+}
 
 if (creatorType === "facebook_group_pack") {
   body = {
@@ -2187,15 +2382,68 @@ STYLE:
 } else if (creatorType === "course") {
   route = "/api/ai/course";
 }
-      const aiRes = await tenantFetch(route, {
+      let aiData: any = null;
+      let canonicalUsage = { calls: 0, imageCalls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+      const generationKey = JSON.stringify({ topic: title, goal: body.goal, audience: body.audience, notes: body.notes, duration: body.duration, tone: body.tone, knowledge: body.audienceKnowledgeLevel, sourceReference: body.sourceReference, instructorType: body.instructorType, learnerAudience: body.learnerAudience, deliveryContext: body.deliveryContext, fillLevel: body.fillLevel });
+      if (creatorType === "presentation" && CANONICAL_PRESENTATION_ENABLED) {
+        let plan = canonicalDraftKey === generationKey ? canonicalPlanDraft : null;
+        let units: Record<number, any> = canonicalDraftKey === generationKey ? canonicalUnitsDraft : {};
+        let artwork: Record<number, any> = canonicalDraftKey === generationKey ? canonicalArtworkDrafts : {};
+        if (canonicalDraftKey !== generationKey) {
+          plan = null; units = {}; artwork = {};
+          setCanonicalPlanDraft(null); setCanonicalUnitsDraft({}); setCanonicalArtworkDrafts({}); setCanonicalDraftKey(generationKey);
+        setCanonicalUnitRepairIssues([]);
+        }
+        const stageRequest = async (stageBody: any) => {
+          const response = await tenantFetch(route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, ...stageBody, diagnosticTag: "fictional-hospitality-acceptance" }) });
+          const result = await response.json().catch(() => null);
+          if (!response.ok || !result?.success) {
+            if (stageBody.canonicalStage === "units" && Array.isArray(result?.assessment?.issues)) {
+              setCanonicalUnitRepairIssues(result.assessment.issues);
+            }
+            throw new Error(result?.error || `Educational ${stageBody.canonicalStage} stage failed; completed units are retained for retry.`);
+          }
+          if (stageBody.canonicalStage === "units") setCanonicalUnitRepairIssues([]);
+          if (stageBody.canonicalStage !== "assemble") canonicalUsage.calls += 1;
+          if (result.usage) {
+            canonicalUsage.inputTokens += Number(result.usage.inputTokens || 0);
+            canonicalUsage.outputTokens += Number(result.usage.outputTokens || 0);
+            canonicalUsage.totalTokens += Number(result.usage.totalTokens || 0);
+          }
+          return result;
+        };
+        if (!plan) {
+          const planned = await stageRequest({ canonicalStage: "plan" });
+          plan = planned.educationalPlan;
+          setCanonicalPlanDraft(plan);
+        }
+        const plannedNumbers = (plan?.units || []).map((item: any) => Number(item.unit_number));
+        for (let i = 0; i < plannedNumbers.length; i += 2) {
+          const missing = plannedNumbers.slice(i, i + 2).filter((n: number) => !units[n]);
+          if (!missing.length) continue;
+          const repairIssues = canonicalUnitRepairIssues.filter((issue: any) => missing.includes(Number(issue?.slide)));
+          const generated = await stageRequest({ canonicalStage: "units", educationalPlan: plan, unitNumbers: missing, ...(repairIssues.length ? { repairIssues } : {}) });
+          for (const unit of generated.units || []) units[Number(unit.unit_number)] = unit;
+          setCanonicalUnitsDraft({ ...units });
+        }
+        const orderedUnits = plannedNumbers.map((n: number) => units[n]);
+        const assembled = await stageRequest({ canonicalStage: "assemble", educationalPlan: plan, units: orderedUnits });
+        aiData = { ...assembled, generationUsage: canonicalUsage };
+        setCanonicalArtworkDrafts(artwork);
+      } else {
+        const aiRes = await tenantFetch(route, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
+        aiData = await aiRes.json().catch(() => null);
 
-      const aiData = await aiRes.json().catch(() => null);
+        if (!aiRes.ok || !aiData?.success) {
+          throw new Error(aiData?.error || "Failed to generate resource");
+        }
+      }
 
-      if (!aiRes.ok || !aiData?.success) {
+      if (!aiData?.success) {
         throw new Error(aiData?.error || "Failed to generate resource");
       }
 
@@ -2216,6 +2464,69 @@ STYLE:
 } else if (creatorType === "course") {
   content = aiData?.course || null;
 }
+      if (creatorType === "presentation" && CANONICAL_PRESENTATION_ENABLED && content && typeof content === "object") {
+        const sourceValues = sourceBriefFromCreator({
+          employerName: creatorEmployerName,
+          employerContext: creatorEmployerContext,
+          consultantContext: creatorConsultantContext,
+          consultantRationale: creatorConsultantRationale,
+          consultantShareApproved: creatorConsultantShareApproved,
+          deliveryArrangements: creatorDeliveryArrangements,
+          topic: title,
+          objective: creatorGoal,
+          audience: creatorAudience,
+          audienceKnowledgeLevel: creatorAudienceKnowledgeLevel,
+          sourceReference: creatorSourceReference,
+          instructorType: creatorInstructorType,
+          learnerAudience: creatorLearnerAudience,
+          deliveryContext: creatorDeliveryContext,
+          duration: creatorDuration,
+          tone: creatorTone,
+          fillLevel: creatorFillLevel,
+          requirements: creatorNotes,
+          intendedOutcomes: creatorGoal,
+        });
+        content = { ...content, ...(aiData?.generationUsage ? { canonical_generation_usage: aiData.generationUsage } : {}), canonical_source_brief: { version: 1, values: sourceValues } };
+        const artwork = canonicalDraftKey === generationKey ? { ...canonicalArtworkDrafts } : {};
+        for (let index = 0; index < content.slides.length; index += 1) {
+          if (artwork[index]?.generated_image_url) {
+            content.slides[index] = { ...content.slides[index], ...artwork[index] };
+            continue;
+          }
+          const slide = content.slides[index];
+          const imageResponse = await tenantFetch("/api/ai/slide-image", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              organisationId, presentationTitle: title, presentationObjective: content.objective,
+              canonicalPresentationVersion: "root-presentation/2",
+              commissioningContext: canonicalArtworkContext(content), slideLayout: slide.layout,
+              artworkPlacement: slide.educational_design?.composition?.artwork_placement || "panel",
+              slideTitle: slide.slide_title, slideGoal: slide.slide_goal, bullets: slide.bullets,
+              speakerNotes: "", audiencePrompt: slide.audience_prompt, visualDirection: slide.visual_direction,
+              imagePrompt: slide.image_prompt, artworkDirection: slide.educational_design?.artwork_direction,
+              textSafeArea: slide.educational_design?.composition?.text_safe_area,
+              contrastTreatment: slide.educational_design?.composition?.contrast_treatment, theme: presentationTheme,
+            }),
+          });
+          const imageData = await imageResponse.json().catch(() => null);
+          if (!imageResponse.ok || !imageData?.success || !imageData?.imageUrl) throw new Error(imageData?.error || `Artwork generation failed for slide ${index + 1}; completed artwork and teaching units are retained for retry.`);
+          const generatedArtwork = {
+            generated_image_url: String(imageData.imageUrl), generated_image_prompt: String(imageData.imagePrompt || slide.image_prompt || ""),
+            generated_image_status: "ready", generated_image_source: "ai", active_image_source: "ai",
+            artwork_generated_at: new Date().toISOString(),
+          };
+          artwork[index] = generatedArtwork;
+          canonicalUsage.imageCalls += 1;
+          if (imageData.usage) {
+            canonicalUsage.inputTokens += Number(imageData.usage.inputTokens || 0);
+            canonicalUsage.outputTokens += Number(imageData.usage.outputTokens || 0);
+            canonicalUsage.totalTokens += Number(imageData.usage.totalTokens || 0);
+          }
+          setCanonicalArtworkDrafts({ ...artwork });
+          content.slides[index] = { ...slide, ...generatedArtwork };
+        }
+        content.canonical_generation_usage = canonicalUsage;
+      }
       // 🔧 FIX: ensure sections always have titles
 if (content && Array.isArray(content.sections)) {
   content.sections = content.sections.map((section: any, index: number) => ({
@@ -2246,6 +2557,10 @@ if (content && Array.isArray(content.sections)) {
       await loadResources();
       if (saveData?.resource) setSelected(saveData.resource);
 
+      if (creatorType === "presentation" && CANONICAL_PRESENTATION_ENABLED) {
+        setCanonicalPlanDraft(null); setCanonicalUnitsDraft({}); setCanonicalArtworkDrafts({}); setCanonicalDraftKey("");
+      }
+
       setLibraryTab("saved");
       setCreatorOpen(false);
       setToast(`${typeLabel(creatorType)} created ✅`);
@@ -2272,6 +2587,27 @@ if (content && Array.isArray(content.sections)) {
 
   async function saveEditedResource(resource: Resource) {
     if (!organisationId) return;
+    const editableContent = deepClone(draftContent || {});
+    if (Array.isArray(editableContent.slides)) {
+      const before = Array.isArray(resource.content?.slides) ? resource.content.slides : [];
+      editableContent.slides = editableContent.slides.map((slide: any, index: number) => {
+        const original = before[index] || {};
+        if (!slide?.educational_design) return slide;
+        const teachingMatch = String(slide.speaker_notes || "").match(/Teaching script\s*:\s*([\s\S]*?)(?=\n\s*(?:Background knowledge|Workplace examples|Facilitation|Questions and responses|Timing|Transition|Presenter safeguards)\s*:|$)/i);
+        const changed = ["slide_title", "slide_goal", "bullets", "audience_prompt"].some(key => JSON.stringify(slide[key]) !== JSON.stringify(original[key]));
+        return {
+          ...slide,
+          educational_design: {
+            ...slide.educational_design,
+            private_guidance: {
+              ...slide.educational_design.private_guidance,
+              ...(teachingMatch ? { teaching_script: teachingMatch[1].trim() } : {}),
+            },
+          },
+          ...(changed ? { canonical_review_flags: ["review_teaching_guidance", "review_learning_objective", "review_artwork_direction"] } : {}),
+        };
+      });
+    }
 
     setBusyAction(`save:${resource.id}`);
     setError(null);
@@ -2284,7 +2620,7 @@ if (content && Array.isArray(content.sections)) {
           organisationId,
           resourceId: resource.id,
           title: draftTitle.trim() || resource.title,
-          content: draftContent,
+          content: editableContent,
         }),
       });
 
@@ -4011,7 +4347,15 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setCreatorOpen(true)}
+              onClick={() => {
+                setCreatorEmployerName("");
+                setCreatorEmployerContext("");
+                setCreatorConsultantContext("");
+                setCreatorConsultantRationale("");
+                setCreatorConsultantShareApproved(false);
+                setCreatorDeliveryArrangements("");
+                setCreatorOpen(true);
+              }}
               className="rounded-full bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
             >
               + Create Resource
@@ -4365,6 +4709,16 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
                     >
                       Open presenter console
                     </button>
+                    {CANONICAL_PRESENTATION_ENABLED ? (
+                      <a
+                        href={`/dashboard/resources/canonical/${(selected as Resource).id}?view=presenter&organisationId=${encodeURIComponent(organisationId || "")}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-full border border-teal-500/50 bg-teal-500/10 px-3 py-1.5 text-xs font-semibold text-teal-100 hover:bg-teal-500/20"
+                      >
+                        Open canonical presenter pilot
+                      </a>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -4714,6 +5068,20 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
       ? "Improving presentation…"
       : "Improve presentation"}
   </button>
+  {CANONICAL_PRESENTATION_ENABLED && selectedContent?.canonical_source_brief?.version === 1 ? (
+    <button
+      type="button"
+      onClick={() => improvePresenterGuidance(selected as Resource)}
+      disabled={improvingPresenterGuidance || improvingPresentation}
+      className="rounded-full border border-emerald-500/50 px-4 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/10 disabled:opacity-60"
+      title="Regenerates private speaker guidance only; slide content and artwork are preserved."
+    >
+      {improvingPresenterGuidance ? "Improving guidance…" : "Improve presenter guidance only"}
+    </button>
+  ) : null}
+  {Array.isArray(selectedContent?.canonical_ai_history) && selectedContent.canonical_ai_history.length > 0 ? (
+    <button type="button" onClick={() => revertLastAiProposal(selected as Resource)} disabled={Boolean(busyAction)} className="rounded-full border border-amber-500/60 px-4 py-2 text-xs text-amber-200 disabled:opacity-50">Revert last accepted AI change</button>
+  ) : null}
 </div>
                       </div>
                     ) : null}
@@ -6291,6 +6659,47 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
                 />
               </div>
 
+              {CANONICAL_PRESENTATION_ENABLED && creatorType === "presentation" ? (
+                <div>
+                  <label htmlFor="creator-employer-name" className="block text-xs font-medium text-slate-300">Commissioning organisation (verified employer name)</label>
+                  <input id="creator-employer-name" value={creatorEmployerName} onChange={(e) => setCreatorEmployerName(e.target.value)} maxLength={240} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Leave blank until confirmed" />
+                  <p className="mt-1 text-[11px] text-slate-400">Use the exact name recorded in the approved commission. If not confirmed, downloaded documents stay labelled Draft.</p>
+                  <label htmlFor="creator-employer-context" className="mt-3 block text-xs font-medium text-slate-300">Employer-approved context for the proposal</label>
+                  <textarea id="creator-employer-context" value={creatorEmployerContext} onChange={(e) => setCreatorEmployerContext(e.target.value)} maxLength={3000} rows={2} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="De-identified context approved for sharing with the commissioning organisation" />
+                  <label htmlFor="creator-consultant-context" className="mt-3 block text-xs font-medium text-slate-300">Separate context approved for the authorised consultant</label>
+                  <textarea id="creator-consultant-context" value={creatorConsultantContext} onChange={(e) => setCreatorConsultantContext(e.target.value)} maxLength={3000} rows={2} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Only de-identified organisational context the consultant is authorised to receive" />
+                  <label htmlFor="creator-consultant-rationale" className="mt-3 block text-xs font-medium text-slate-300">Intervention selection rationale approved for the consultant</label>
+                  <textarea id="creator-consultant-rationale" value={creatorConsultantRationale} onChange={(e) => setCreatorConsultantRationale(e.target.value)} maxLength={2000} rows={2} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Explain the selection using only information the consultant may receive" />
+                  <label htmlFor="creator-delivery-arrangements" className="mt-3 block text-xs font-medium text-slate-300">Delivery arrangements approved for the employer and, if authorised, the consultant</label>
+                  <textarea id="creator-delivery-arrangements" value={creatorDeliveryArrangements} onChange={(e) => setCreatorDeliveryArrangements(e.target.value)} maxLength={2000} rows={2} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Confirmed format, venue/online setup, equipment or coordination" />
+                  <label className="mt-3 flex items-start gap-2 text-xs text-slate-300">
+                    <input type="checkbox" checked={creatorConsultantShareApproved} onChange={(e) => setCreatorConsultantShareApproved(e.target.checked)} className="mt-0.5" />
+                    <span>I confirm that the separate consultant context, rationale and delivery arrangements are approved for sharing with the authorised consultant and contain no identifiable employee information.</span>
+                  </label>
+                  <p className="mt-1 text-[11px] text-slate-400">The employer proposal uses employer-approved fields only. The consultant package uses its separate approved context plus presenter guidance. Internal notes and workforce evidence stay private unless intentionally included in the approved consultant context.</p>
+                  <label className="block text-xs font-medium text-slate-300">
+                    Audience knowledge level
+                  </label>
+                  <select
+                    value={creatorAudienceKnowledgeLevel}
+                    onChange={(e) => setCreatorAudienceKnowledgeLevel(e.target.value as "beginner" | "experienced" | "instructor")}
+                    className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+                  >
+                    <option value="beginner">Beginner — foundations and plain language</option>
+                    <option value="experienced">Experienced — nuance and application</option>
+                    <option value="instructor">Instructor — teach-back and facilitation</option>
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-400">This shapes teaching depth, examples, activities and private facilitator guidance.</p>
+                  <label className="mt-3 block text-xs font-medium text-slate-300">Root Health V2 brief reference (optional)</label>
+                  <input value={creatorSourceReference} onChange={(e) => setCreatorSourceReference(e.target.value)} maxLength={120} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Approved request reference only" />
+                  <p className="mt-1 text-[11px] text-slate-400">Manual reference for tracing this brief; it does not connect to V2 or import employee records.</p>
+                  <label className="mt-3 flex items-start gap-2 text-xs text-slate-300">
+                    <input type="checkbox" checked={creatorAggregateContextConfirmed} onChange={(e) => setCreatorAggregateContextConfirmed(e.target.checked)} className="mt-0.5" />
+                    <span>I confirm the brief contains only authorised aggregate organisational context, no identifiable employee health information, and does not include post-delivery assessment data.</span>
+                  </label>
+                </div>
+              ) : null}
+
               <div className="grid md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-300">
@@ -6419,6 +6828,9 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
                   className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-3 text-sm"
                   placeholder="Add extra context, delivery angle, key teaching points, or desired emphasis..."
                 />
+                {creatorType === "presentation" ? (
+                  <p className="mt-1 text-[11px] text-slate-400">Use authorised aggregated organisational context only. Do not include employee names, identifiers or individual health information. Intervention assessment and workforce follow-up remain in Root Health V2.</p>
+                ) : null}
               </div>
 
               <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-4 text-[12px] text-slate-300">
@@ -6470,6 +6882,22 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
     Cancel
   </button>
 </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {pendingAiProposal ? (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="ai-proposal-title">
+          <div className="max-h-[85vh] w-full max-w-3xl overflow-auto rounded-2xl border border-slate-700 bg-slate-950 p-6 text-slate-100 shadow-2xl">
+            <h2 id="ai-proposal-title" className="text-lg font-semibold">Review AI proposal before applying</h2>
+            <p className="mt-2 text-sm text-slate-300">{pendingAiProposal.summary}</p>
+            {pendingAiProposal.previewUrl ? <img src={pendingAiProposal.previewUrl} alt="Proposed slide artwork preview" className="mt-4 max-h-72 w-full rounded-xl bg-white object-contain" /> : null}
+            <div className="mt-4 max-h-[50vh] overflow-auto rounded-xl bg-slate-900 p-4 text-xs">
+              <pre className="whitespace-pre-wrap break-words">{JSON.stringify(pendingAiProposal.content.slides, null, 2)}</pre>
+            </div>
+            <div className="mt-5 flex gap-3">
+              <button type="button" onClick={() => void acceptAiProposal()} className="rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-slate-950">Accept proposal</button>
+              <button type="button" onClick={() => setPendingAiProposal(null)} className="rounded-xl border border-slate-600 px-4 py-2 text-sm">Discard proposal</button>
             </div>
           </div>
         </div>
