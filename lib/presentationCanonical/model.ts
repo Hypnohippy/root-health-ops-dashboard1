@@ -69,8 +69,8 @@ export type CanonicalSlideTeachingDesign = {
 export type CanonicalSlide = {
   id: string;
   layout: PresentationLayout;
-  audience: { title: string; purpose: string; statements: string[]; prompt: string };
-  artwork: { url: string; source: "generated" | "uploaded" | "none"; placement: "panel" | "background" | "none"; direction: string; alt: string };
+  audience: { title: string; purpose: string; statements: string[]; prompt: string; columnHeadings?: [string, string] };
+  artwork: { url: string; source: "generated" | "uploaded" | "none"; placement: "panel" | "background" | "none"; direction: string; alt: string; contrast?: "dark" | "light" };
   presenter: { notes: string; timing: string; objective: string; teachingDesign?: CanonicalSlideTeachingDesign };
 };
 

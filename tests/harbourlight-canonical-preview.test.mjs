@@ -18,6 +18,7 @@ function loadTs(file, cache = new Map(), mocks = {}) {
 }
 
 const demo = loadTs("lib/presentationCanonical/harbourlightDemo.ts", new Map(), { "server-only": {} });
+const revision = loadTs("lib/presentationCanonical/harbourlightAcceptanceRevision.ts", new Map(), { "server-only": {} });
 const guidance = loadTs("lib/presentationCanonical/teachingGuidance.ts");
 const calm = loadTs("lib/presentationCanonical/rootCalmAdapter.ts", new Map(), { "@/lib/creativeDirection": { ROOT_PRESET: {}, rootCreative: () => ({}), creativeDirection: () => null } });
 
@@ -59,6 +60,52 @@ test("audience fixture is server-projected and contains no brief or presenter gu
   assert.ok(audience.slides.every(slide => slide.artwork.url.startsWith("/demo/harbourlight/")));
 });
 
+test("visual acceptance revision improves every slide without overwriting the historical deck or private teaching plan", () => {
+  const model = revision.harbourlightAcceptanceRevisionModel("presenter");
+  const historical = demo.harbourlightDemoModel("presenter");
+  const saved = JSON.parse(fs.readFileSync("lib/presentationCanonical/harbourlight-preview-resource.json", "utf8"));
+  assert.equal(model.source.resourceId, "fictional-harbourlight-acceptance-revision-2");
+  assert.equal(model.slides.length, 8);
+  assert.equal(model.delivery.duration, historical.delivery.duration);
+  assert.equal(model.title, historical.title);
+  assert.equal(saved.content.slides[0].generated_image_url, "/demo/harbourlight/slide-1.png", "the original saved-deck artwork path remains intact");
+  assert.equal(saved.content.slides[0].bullets.length, 3, "the historical source content remains intact");
+  assert.deepEqual(model.slides.map(slide => slide.layout), ["hero", "evidence", "evidence", "exercise", "summary", "framework", "framework", "summary"]);
+  assert.ok(new Set(model.slides.map(slide => slide.layout)).size >= 5, "varied Root Calm compositions are used");
+  const artworkHashes = new Set();
+  for (const [index, slide] of model.slides.entries()) {
+    const asset = `public${slide.artwork.url}`;
+    assert.equal(slide.artwork.url, `/demo/harbourlight-revision-2/slide-${index + 1}.webp`);
+    assert.equal(slide.artwork.placement, "panel");
+    assert.equal(slide.artwork.source, "generated");
+    assert.equal(slide.artwork.contrast, "dark");
+    assert.match(slide.artwork.direction, /hotel/i);
+    assert.ok(fs.statSync(asset).size > 100_000);
+    artworkHashes.add(require("node:crypto").createHash("sha256").update(fs.readFileSync(asset)).digest("hex"));
+    assert.equal(slide.presenter.notes, historical.slides[index].presenter.notes, `slide ${index + 1} private guidance is preserved`);
+    assert.deepEqual(slide.presenter.teachingDesign, historical.slides[index].presenter.teachingDesign, `slide ${index + 1} teaching plan is preserved`);
+    assert.ok(slide.audience.statements.length <= 3, `slide ${index + 1} audience copy stays concise`);
+    assert.ok(slide.audience.statements.every(statement => statement.split(/\s+/).length <= 13), `slide ${index + 1} statements are presentation-sized`);
+  }
+  assert.equal(artworkHashes.size, 8, "each slide has distinct, purpose-specific artwork");
+  assert.deepEqual(model.slides.map(slide => slide.presenter.teachingDesign.privateGuidance.timing.total).reduce((a, b) => a + b, 0), 60);
+  assert.deepEqual(model.slides[1].audience.columnHeadings, ["On shift", "Between shifts"]);
+  assert.deepEqual(model.slides[2].audience.columnHeadings, ["Possible work cues", "What we cannot infer"]);
+});
+
+test("revision audience route remains an audience-safe allowlist with no notes or commissioning brief", () => {
+  const audience = revision.harbourlightAcceptanceRevisionModel("audience");
+  const serialized = JSON.stringify(audience);
+  assert.equal(audience.slides.length, 8);
+  assert.equal("source" in audience, false);
+  assert.doesNotMatch(serialized, /speaker_notes|Teaching script|Background knowledge|Presenter safeguards|fictional commissioning brief/i);
+  assert.ok(audience.slides.every(slide => slide.artwork.url.startsWith("/demo/harbourlight-revision-2/")));
+  const route = fs.readFileSync("app/demo/harbourlight/page.tsx", "utf8");
+  assert.match(route, /query\.revision === "2"/);
+  assert.match(route, /harbourlightAcceptanceRevisionModel\(view\)/);
+  assert.match(route, /revision=2&view=audience/);
+});
+
 test("fictional route is read-only, bypasses tenant fetches, and hides consultant invite/export mutations", () => {
   const player = fs.readFileSync("app/dashboard/resources/canonical/[id]/CanonicalPlayer.tsx", "utf8");
   const route = fs.readFileSync("app/dashboard/resources/canonical/[id]/page.tsx", "utf8");
@@ -66,8 +113,8 @@ test("fictional route is read-only, bypasses tenant fetches, and hides consultan
   const proxy = fs.readFileSync("proxy.ts", "utf8");
   assert.match(route, /route\.id === HARBOURLIGHT_DEMO_RESOURCE_ID/);
   assert.match(previewRoute, /harbourlightDemoModel\(view\)/);
-  assert.match(previewRoute, /resourceIdOverride=\{HARBOURLIGHT_DEMO_RESOURCE_ID\}/);
-  assert.match(previewRoute, /audienceHref="\/demo\/harbourlight\?view=audience"/);
+  assert.match(previewRoute, /resourceIdOverride=\{revision \? HARBOURLIGHT_REVISION_2_ID : HARBOURLIGHT_DEMO_RESOURCE_ID\}/);
+  assert.match(previewRoute, /revision \? "\/demo\/harbourlight\?revision=2&view=audience" : "\/demo\/harbourlight\?view=audience"/);
   assert.match(proxy, /demo\/harbourlight/);
   assert.match(player, /resourceIdOverride/);
   assert.match(player, /audienceHref \|\| `\/dashboard\/resources\/canonical/);
@@ -86,5 +133,8 @@ test("Root Calm default uses prominent artwork, dark-green presentation canvases
   assert.match(css, /\.root-art-panel \.root-art\{left:auto;\s*width:46%\}/);
   assert.match(css, /font-size:1cqw;\s*font-weight:600;\s*letter-spacing:\.16em;\s*color:#e0eadc/);
   assert.match(css, /\.root-framework \.root-next/);
-  assert.match(direction, /contrast: lightCanvas \? "light" : "dark"/);
+  assert.match(direction, /const contrast = slide\.artwork\.contrast/);
+  assert.match(css, /\.root-contrast-dark\.root-evidence \.root-canvas\{background:var\(--root-ink\)/);
+  assert.match(css, /\.root-contrast-dark\.root-divider \.root-canvas\{background:var\(--root-ink\)/);
+  assert.match(css, /\.root-contrast-dark \.root-evidence-columns h3[\s\S]*?color:var\(--root-accent\)/);
 });

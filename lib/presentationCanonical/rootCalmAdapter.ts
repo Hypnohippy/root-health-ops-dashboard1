@@ -8,7 +8,7 @@ export function rootCalmSlideProps(slide: RootAudienceSlide) {
   const source = slide.artwork.source;
   const placement = slide.artwork.placement;
   const layout = String(slide.layout) === "reflection" ? "exercise" : slide.layout;
-  const lightCanvas = layout === "divider" || layout === "evidence";
+  const contrast = slide.artwork.contrast || (layout === "divider" || layout === "evidence" ? "light" : "dark");
   return {
     slide: {
       slide_title: slide.audience.title,
@@ -24,10 +24,13 @@ export function rootCalmSlideProps(slide: RootAudienceSlide) {
         layout,
         artwork: placement === "panel" || placement === "background" ? placement : "none",
         focal: "center",
-        contrast: lightCanvas ? "light" : "dark",
+        contrast,
       },
     },
-    ...(layout === "evidence" ? { evidenceHeadings: ["What is known", "What to learn next"] as [string, string] } : {}),
+    ...(layout === "evidence" ? {
+      evidenceHeadings: slide.audience.columnHeadings || ["What is known", "What to learn next"] as [string, string],
+      evidenceEyebrow: "WORKPLACE CONTEXT",
+    } : {}),
   };
 }
 

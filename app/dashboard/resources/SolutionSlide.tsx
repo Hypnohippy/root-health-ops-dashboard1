@@ -4,7 +4,7 @@ import { creativeDirection } from "@/lib/creativeDirection";
 import "./solution-slides.css";
 
 // A shared audience-only renderer. Private notes are never consulted here.
-export default function SolutionSlide({ slide, showArtwork = true, index = 0, total, evidenceHeadings, purpose }: { slide: unknown; showArtwork?: boolean; index?: number; total?: number; evidenceHeadings?: [string, string]; purpose?: string }) {
+export default function SolutionSlide({ slide, showArtwork = true, index = 0, total, evidenceHeadings, evidenceEyebrow, purpose }: { slide: unknown; showArtwork?: boolean; index?: number; total?: number; evidenceHeadings?: [string, string]; evidenceEyebrow?: string; purpose?: string }) {
   const s = audienceSlide(slide);
   const image = s.active_image_source === "upload" ? s.uploaded_image_url : s.generated_image_url || s.uploaded_image_url;
   const c = creativeDirection(s.creative_direction);
@@ -17,7 +17,7 @@ export default function SolutionSlide({ slide, showArtwork = true, index = 0, to
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {art && <img className="root-art" src={image} alt="" style={{ objectPosition: c.focal }} />}
         <div className="root-slide-content" tabIndex={0} role="region" aria-label="Slide content; scroll for longer text">
-          <div className="root-eyebrow">{c.layout === "evidence" ? evidenceHeadings ? "CONTEXT & LEARNING" : "PROPOSED MEASUREMENT PLAN" : c.layout === "exercise" ? "PAUSE & REFLECT" : c.layout === "divider" ? `SECTION ${String(index + 1).padStart(2, "0")}` : "ROOT / LEARNING & PRACTICE"}</div>
+          <div className="root-eyebrow">{c.layout === "evidence" ? evidenceEyebrow || (evidenceHeadings ? "CONTEXT & LEARNING" : "PROPOSED MEASUREMENT PLAN") : c.layout === "exercise" ? "PAUSE & REFLECT" : c.layout === "divider" ? `SECTION ${String(index + 1).padStart(2, "0")}` : "ROOT / LEARNING & PRACTICE"}</div>
           <h2>{s.slide_title || "Untitled slide"}</h2>
           {purpose && <p className="root-slide-purpose">{purpose}</p>}
           {c.layout === "hero" || c.layout === "divider" ? <div className="root-intro">{s.bullets.map((b, i) => <p key={i}>{b}</p>)}</div> :

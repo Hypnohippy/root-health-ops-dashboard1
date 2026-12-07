@@ -71,6 +71,9 @@
 .root-divider .root-eyebrow{font-size:5cqw;
   letter-spacing:-.04em;
   color:#547067}
+.root-contrast-dark.root-divider .root-canvas{background:var(--root-ink);
+  color:var(--root-paper)}
+.root-contrast-dark.root-divider .root-eyebrow{color:var(--root-accent)}
 .root-divider h2{font-size:4.6cqw;
   margin-top:1.5cqw}
 .root-divider .root-intro{max-width:72%}
@@ -90,7 +93,7 @@
   right:-1.8cqw;
   top:1.4cqw;
   font-size:2cqw;
-  color:#547067}
+  color:#c9dcab}
 .root-process span{font-size:3cqw;
   color:#c9dcab}
 .root-process p{margin-top:1cqw}
@@ -98,6 +101,10 @@
   color:#173f35}
 .root-evidence .root-eyebrow,.root-evidence .root-canvas footer{color:#315b4d}
 .root-evidence .root-canvas footer{border-color:#54706765}
+.root-contrast-dark.root-evidence .root-canvas{background:var(--root-ink);
+  color:var(--root-paper)}
+.root-contrast-dark.root-evidence .root-eyebrow,.root-contrast-dark.root-evidence .root-canvas footer{color:var(--root-accent)}
+.root-contrast-dark.root-evidence .root-canvas footer{border-color:#c9dcab70}
 .root-measurement{display:grid;
   grid-template-columns:1fr 1.6fr;
   gap:4cqw;
@@ -107,6 +114,7 @@
   line-height:1;
   font-weight:600;
   color:#537566}
+.root-contrast-dark .root-measurement-label{color:var(--root-accent)}
 .root-measurement-label small{display:block;
   font-size:1.2cqw;
   line-height:1.5;
@@ -130,6 +138,9 @@
 .root-evidence-columns p{margin:0 0 1cqw;
   padding:0 0 1cqw;
   border-bottom:1px solid #acbba9}
+.root-contrast-dark .root-evidence-columns section{border-color:#c9dcab95}
+.root-contrast-dark .root-evidence-columns h3{color:var(--root-accent)}
+.root-contrast-dark .root-evidence-columns p{border-color:#c9dcab70}
 .root-exercise .root-question{font-size:3cqw;
   line-height:1.25;
   max-width:90%;
@@ -162,6 +173,7 @@
   border-left:2px solid #6d957f;
   padding:.4cqw 0 .4cqw 1.4cqw;
   color:#244e43}
+.root-contrast-dark .root-next{border-color:#c9dcab;color:#f6f4ed}
 .root-hero .root-next,.root-framework .root-next,.root-exercise .root-next,.root-summary .root-next{border-color:#c9dcab;
   color:#f6f4ed}
 .root-art{position:absolute;
