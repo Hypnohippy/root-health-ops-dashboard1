@@ -37,6 +37,11 @@
   font-weight:600;
   margin:2cqw 0 2.5cqw;
   max-width:90%}
+.root-slide-purpose{font-size:1.65cqw;
+  line-height:1.4;
+  color:var(--root-muted);
+  max-width:82%;
+  margin:0 0 1.4cqw}
 .root-canvas p,.root-canvas li{font-size:1.65cqw;
   line-height:1.45}
 .root-canvas footer{z-index:1;
@@ -103,6 +108,21 @@
 .root-measurement p{border-bottom:1px solid #acbba9;
   padding-bottom:1.4cqw;
   margin:0 0 1.4cqw}
+.root-evidence-columns{display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:3cqw;
+  margin:2cqw 0;
+  max-width:88%}
+.root-evidence-columns section{min-width:0;
+  border-top:2px solid #90ad96;
+  padding-top:1.3cqw}
+.root-evidence-columns h3{font-size:1.45cqw;
+  line-height:1.25;
+  color:#547067;
+  margin:0 0 1cqw}
+.root-evidence-columns p{margin:0 0 1cqw;
+  padding:0 0 1cqw;
+  border-bottom:1px solid #acbba9}
 .root-exercise .root-question{font-size:3cqw;
   line-height:1.25;
   max-width:90%;
@@ -205,6 +225,9 @@
 .root-eyebrow{font-size:10px}
 .root-divider .root-eyebrow{font-size:32px}
 .root-canvas p,.root-canvas li{font-size:16px}
+.root-slide-purpose{font-size:16px;
+  max-width:100%;
+  margin-bottom:12px}
 .root-canvas footer{margin:0 24px;
   padding:16px 0;
   font-size:10px}
@@ -218,6 +241,10 @@
   padding-bottom:16px}
 .root-measurement{grid-template-columns:1fr;
   gap:20px}
+.root-evidence-columns{grid-template-columns:1fr;
+  gap:12px;
+  max-width:100%}
+.root-evidence-columns h3{font-size:14px}
 .root-measurement-label{font-size:40px}
 .root-measurement-label small{font-size:14px;
   margin-top:12px}

@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { tenantFetch } from "@/lib/tenantFetch";
 import { adaptOpsResource, audiencePresentation, type CanonicalPresentation } from "@/lib/presentationCanonical/model";
 import { parsePresenterGuidance } from "@/lib/presentationCanonical/teachingGuidance";
-import { PRESENTATION_TOKENS } from "@/lib/presentationCanonical/layouts";
+import { professionalGuidanceSections, rootCalmSlideProps } from "@/lib/presentationCanonical/rootCalmAdapter";
+import SolutionSlide from "../../SolutionSlide";
+import ExternalDeliveryAction from "../../ExternalDeliveryAction";
 import "./canonical-player.css";
 
 type View = "presenter" | "audience";
@@ -19,31 +21,6 @@ function readSync(id: string): Sync {
   return { slideIndex: 0, theme: "calm", showArtwork: true, updatedAt: Date.now() };
 }
 
-function Slide({ model, index, total, showArtwork }: { model: CanonicalPresentation | ReturnType<typeof audiencePresentation>; index: number; total: number; showArtwork: boolean }) {
-  const slide = model.slides[index];
-  if (!slide) return null;
-  const image = showArtwork && slide.artwork.url ? <img className="rp-art-image" src={slide.artwork.url} alt={slide.artwork.alt || "Illustration supporting this slide"} /> : null;
-  const points = slide.audience.statements;
-  const cards = points.length ? points : [slide.audience.purpose || "A practical learning point."];
-  const header = <><p className="rp-eyebrow">{model.presentationStyle || "Root Health Learning"}</p><h1>{slide.audience.title || model.title}</h1>{slide.audience.purpose && <p className="rp-purpose">{slide.audience.purpose}</p>}</>;
-  return <article className={`rp-slide rp-layout-${slide.layout}${slide.artwork.placement === "panel" ? " rp-artwork-panel" : ""}`} data-canonical-slide="true" aria-label={`Slide ${index + 1} of ${total}`}>
-    <div className="rp-slide-inner">
-      {slide.layout === "hero" ? <div className="rp-hero-grid"><div>{header}<p className="rp-hero-takeaway">{model.audienceTakeaway || model.objective}</p>{cards.slice(0, 2).map((item, i) => <p className="rp-bullet" key={i}>{item}</p>)}</div>{image && <figure className="rp-art-panel">{image}</figure>}</div> : <>
-        {header}
-        {image && slide.artwork.placement === "panel" && <figure className="rp-art-side">{image}</figure>}
-        {slide.layout === "divider" ? <div className="rp-divider-message">{cards[0]}</div> : null}
-        {slide.layout === "framework" ? <div className="rp-cards rp-cards-framework">{cards.slice(0, 4).map((item, i) => <section className="rp-card" key={i}><span className="rp-number">{String(i + 1).padStart(2, "0")}</span><p>{item}</p></section>)}</div> : null}
-        {slide.layout === "evidence" ? <div className="rp-evidence-grid"><section><h2>What is known</h2>{cards.slice(0, Math.ceil(cards.length / 2)).map((item, i) => <p className="rp-bullet" key={i}>{item}</p>)}</section><section><h2>What to learn next</h2>{cards.slice(Math.ceil(cards.length / 2)).map((item, i) => <p className="rp-bullet" key={i}>{item}</p>)}</section></div> : null}
-        {slide.layout === "exercise" ? <><div className="rp-exercise">{slide.audience.prompt || cards[0]}</div>{cards.slice(1, 3).map((item, i) => <p className="rp-bullet" key={i}>{item}</p>)}</> : null}
-        {slide.layout === "summary" ? <><div className="rp-cards rp-cards-summary">{cards.slice(0, 3).map((item, i) => <section className="rp-card" key={i}><span className="rp-number">0{i + 1}</span><p>{item}</p></section>)}</div>{slide.audience.prompt && <p className="rp-next-step">{slide.audience.prompt}</p>}</> : null}
-        {image && slide.artwork.placement === "background" ? <><div className="rp-background-art" aria-hidden="true">{image}</div><div className="rp-background-scrim" aria-hidden="true" /></> : null}
-      </>}
-      {slide.audience.prompt && slide.layout !== "exercise" && slide.layout !== "summary" && <p className="rp-audience-prompt">{slide.audience.prompt}</p>}
-      <footer className="rp-slide-footer"><span>ROOT HEALTH LEARNING</span><span>{String(index + 1).padStart(2, "0")} / {String(total).padStart(2, "0")}</span></footer>
-    </div>
-  </article>;
-}
-
 export default function CanonicalPlayer({ initialView }: { initialView: View }) {
   const params = useParams();
   const searchParams = useSearchParams();
@@ -55,6 +32,7 @@ export default function CanonicalPlayer({ initialView }: { initialView: View }) 
   const [error, setError] = useState("");
   const [sync, setSync] = useState<Sync>({ slideIndex: 0, theme: "calm", showArtwork: true, updatedAt: Date.now() });
   const [exporting, setExporting] = useState("");
+  const [presenterMode, setPresenterMode] = useState<"novice" | "professional">("novice");
   const [printAll, setPrintAll] = useState(false);
 
   useEffect(() => {
@@ -83,13 +61,13 @@ export default function CanonicalPlayer({ initialView }: { initialView: View }) 
   const displayed = view === "audience" ? publicModel : model;
   const displaySlides = printAll && publicModel ? publicModel.slides.map((_, i) => i) : [index];
 
-  function publish(nextIndex: number) {
+  const publish = useCallback((nextIndex: number) => {
     if (!resourceId || !total || view !== "presenter") return;
     const next = { ...sync, slideIndex: safeIndex(nextIndex, total - 1), updatedAt: Date.now() };
     setSync(next);
     try { localStorage.setItem(syncKey(resourceId), JSON.stringify(next)); } catch {}
     try { const channel = new BroadcastChannel(channelName(resourceId)); channel.postMessage(next); channel.close(); } catch {}
-  }
+  }, [resourceId, total, view, sync]);
 
   function publishArtwork(showArtwork: boolean) {
     if (!resourceId || view !== "presenter") return;
@@ -123,9 +101,9 @@ export default function CanonicalPlayer({ initialView }: { initialView: View }) 
       if (event.key === "End") { event.preventDefault(); publish(total - 1); }
     };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
-  }, [resourceId, view, total, index, sync]);
+  }, [resourceId, view, total, index, publish]);
 
-  async function download(kind: "pptx" | "pdf") {
+  async function download(kind: "pptx" | "pdf" | "package") {
     if (!model) return;
     setExporting(kind); setError("");
     try {
@@ -138,7 +116,7 @@ export default function CanonicalPlayer({ initialView }: { initialView: View }) 
       }
       const blob = await response.blob();
       const href = URL.createObjectURL(blob); const link = document.createElement("a");
-      link.href = href; link.download = `${model.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "root-health-presentation"}.${kind}`;
+      link.href = href; link.download = `${model.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "root-health-presentation"}.${kind === "package" ? "zip" : kind}`;
       document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(href);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Export could not be created."); }
     finally { setExporting(""); }
@@ -150,21 +128,11 @@ export default function CanonicalPlayer({ initialView }: { initialView: View }) 
     window.open(`/dashboard/resources/canonical/${encodeURIComponent(resourceId)}?${query.toString()}`, "_blank", "noopener,noreferrer");
   }
 
-  const tokenStyle = {
-    "--rp-ink": `#${PRESENTATION_TOKENS.colours.ink}`,
-    "--rp-paper": `#${PRESENTATION_TOKENS.colours.paper}`,
-    "--rp-accent": `#${PRESENTATION_TOKENS.colours.accent}`,
-    "--rp-teal": `#${PRESENTATION_TOKENS.colours.teal}`,
-    "--rp-coral": `#${PRESENTATION_TOKENS.colours.coral}`,
-    "--rp-muted": `#${PRESENTATION_TOKENS.colours.muted}`,
-    "--rp-line": `#${PRESENTATION_TOKENS.colours.line}`,
-  } as React.CSSProperties;
-
   if (loading) return <main className="rp-loading">Loading presentation…</main>;
   if (error && !model) return <main className="rp-loading"><div role="alert">{error}</div></main>;
   if (!model || !displayed) return <main className="rp-loading">No presentation content was found.</main>;
 
-  return <main className={`rp-shell rp-view-${view}${printAll ? " rp-print-all" : ""}`} style={tokenStyle}>
+  return <main className={`rp-shell rp-view-${view}${printAll ? " rp-print-all" : ""}`}>
     <div className="rp-controls" aria-label="Canonical presentation controls">
       <div><strong>{model.title}</strong><span>{view === "presenter" ? "Private presenter view" : "Audience view"}</span></div>
       {view === "presenter" ? <div className="rp-control-actions">
@@ -175,25 +143,36 @@ export default function CanonicalPlayer({ initialView }: { initialView: View }) 
         <button type="button" onClick={() => publishArtwork(!sync.showArtwork)} aria-pressed={sync.showArtwork}>{sync.showArtwork ? "Artwork on" : "Artwork off"}</button>
         <button type="button" onClick={() => download("pptx")} disabled={!!exporting}>{exporting === "pptx" ? "Building PowerPoint…" : "Export editable PowerPoint"}</button>
         <button type="button" onClick={() => download("pdf")} disabled={!!exporting}>{exporting === "pdf" ? "Building PDF…" : "Export audience PDF"}</button>
+        <button type="button" onClick={() => download("package")} disabled={!!exporting}>{exporting === "package" ? "Building consultant package…" : "Download consultant handover (.zip)"}</button>
       </div> : <span className="rp-controlled-label">Presenter-controlled</span>}
     </div>
+    {view === "presenter" && !printAll && <div className="mx-auto w-full max-w-6xl px-3 pt-3"><ExternalDeliveryAction resourceId={resourceId} /></div>}
     {error && <p className="rp-error" role="status">{error}</p>}
     <div className="rp-body">
       <section className="rp-stage" aria-label={view === "presenter" ? "Current audience slide" : "Audience slideshow"}>
-        {displaySlides.map((slideIndex) => <Slide key={slideIndex} model={displayed} index={slideIndex} total={total} showArtwork={sync.showArtwork} />)}
+        {displaySlides.map((slideIndex) => {
+          const slideProps = rootCalmSlideProps(displayed.slides[slideIndex]);
+          return <SolutionSlide key={slideIndex} {...slideProps} showArtwork={sync.showArtwork} index={slideIndex} total={total} />;
+        })}
         {!printAll && view === "audience" && <p className="rp-audience-footer">Shared by Root Health Learning</p>}
       </section>
       {view === "presenter" && !printAll && <aside className="rp-private-notes" aria-label="Private presenter guidance">
         <p className="rp-private-label">PRIVATE PRESENTER GUIDANCE</p>
         <h2>Slide {index + 1} · {model.slides[index]?.presenter.objective || "Teaching notes"}</h2>
+        <div className="rp-guidance-modes" role="group" aria-label="Presenter guidance level">
+          <button type="button" aria-pressed={presenterMode === "novice"} onClick={() => setPresenterMode("novice")}>Novice</button>
+          <button type="button" aria-pressed={presenterMode === "professional"} onClick={() => setPresenterMode("professional")}>Professional</button>
+        </div>
         <div className="rp-guidance-scroll" aria-label="Scrollable slide teaching guidance" tabIndex={0}>
-          {parsePresenterGuidance(model.slides[index]?.presenter.notes || "").map(section => (
-            <section className="rp-guidance-section" key={section.title}>
-              <h3>{section.title}</h3>
-              <div>{section.content || "No guidance recorded."}</div>
-            </section>
-          ))}
-          {!model.slides[index]?.presenter.notes && <p>No presenter notes were recorded on this slide.</p>}
+          {presenterMode === "professional" && professionalGuidanceSections(model.slides[index]) ? professionalGuidanceSections(model.slides[index])!.map(section => (
+            <section className="rp-guidance-section" key={section.title}><h3>{section.title}</h3><div>{section.body}</div></section>
+          )) : <>
+            {presenterMode === "professional" && <p className="rp-legacy-note">No structured professional cue set is saved for this slide; showing the full existing guidance.</p>}
+            {parsePresenterGuidance(model.slides[index]?.presenter.notes || "").map(section => (
+              <section className="rp-guidance-section" key={section.title}><h3>{section.title}</h3><div>{section.content || "No guidance recorded."}</div></section>
+            ))}
+            {!model.slides[index]?.presenter.notes && <p>No presenter notes were recorded on this slide.</p>}
+          </>}
         </div>
         {model.source.brief.status === "legacy-partial" && <p className="rp-legacy-note">This saved presentation predates structured brief capture; no original Creator brief was inferred.</p>}
         <a href={`/dashboard/resources?resourceId=${encodeURIComponent(resourceId)}`}>Edit content in Resources</a>

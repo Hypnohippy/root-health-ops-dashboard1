@@ -4,6 +4,7 @@ import { withTenantRoute } from "@/lib/tenantRoute.server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { adaptOpsResource, audiencePresentation } from "@/lib/presentationCanonical/model";
 import { buildCanonicalPdf, buildCanonicalPptx } from "@/lib/presentationCanonical/exporters.server";
+import { buildCanonicalHandoverPackage } from "@/lib/presentationCanonical/handoverPackage.server";
 import { canonicalArtworkMime, extractCanonicalArtworkPath } from "@/lib/presentationCanonical/storage";
 
 export const runtime = "nodejs";
@@ -20,7 +21,7 @@ function filename(value: unknown) {
 export const GET = withTenantRoute(async function GET(req: NextRequest, tenant) {
   if (process.env.NEXT_PUBLIC_CANONICAL_PRESENTATION_ENABLED !== "true") return NextResponse.json({ error: "Not found." }, { status: 404 });
   const format = req.nextUrl.searchParams.get("format");
-  if (format !== "pptx" && format !== "pdf") return NextResponse.json({ error: "Choose PPTX or PDF export." }, { status: 400 });
+  if (format !== "pptx" && format !== "pdf" && format !== "package") return NextResponse.json({ error: "Choose PowerPoint, audience PDF or consultant handover package." }, { status: 400 });
 
   const resourceId = req.nextUrl.pathname.split("/").filter(Boolean).at(-2) || "";
   if (!resourceId || resourceId.length > 120) return NextResponse.json({ error: "Presentation not found." }, { status: 404 });
@@ -45,9 +46,9 @@ export const GET = withTenantRoute(async function GET(req: NextRequest, tenant) 
   }
 
   try {
-    const bytes = format === "pptx" ? await buildCanonicalPptx(model, artwork) : await buildCanonicalPdf(audiencePresentation(model), artwork);
-    const ext = format === "pptx" ? "pptx" : "pdf";
-    const contentType = format === "pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : "application/pdf";
+    const bytes = format === "package" ? await buildCanonicalHandoverPackage(model, artwork) : format === "pptx" ? await buildCanonicalPptx(model, artwork) : await buildCanonicalPdf(audiencePresentation(model), artwork);
+    const ext = format === "package" ? "zip" : format;
+    const contentType = format === "package" ? "application/zip" : format === "pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : "application/pdf";
     return new NextResponse(new Uint8Array(bytes), { status: 200, headers: {
       "Content-Type": contentType,
       "Content-Disposition": `attachment; filename="${filename(model.title)}.${ext}"`,
