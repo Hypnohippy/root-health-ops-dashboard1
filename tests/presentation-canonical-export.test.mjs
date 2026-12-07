@@ -11,12 +11,12 @@ const { PDFDocument, StandardFonts } = require("pdf-lib");
 function loadTs(file, cache = new Map(), mocks = {}) {
   const absolute = path.resolve(file);
   if (cache.has(absolute)) return cache.get(absolute).exports;
-  const module = { exports: {} }; cache.set(absolute, module);
+  const moduleRecord = { exports: {} }; cache.set(absolute, moduleRecord);
   const source = fs.readFileSync(absolute, "utf8");
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
   const localRequire = name => mocks[name] ? mocks[name] : name.startsWith(".") ? loadTs(path.resolve(path.dirname(absolute), `${name}.ts`), cache, mocks) : require(name);
-  new Function("require", "module", "exports", output)(localRequire, module, module.exports);
-  return module.exports;
+  new Function("require", "module", "exports", output)(localRequire, moduleRecord, moduleRecord.exports);
+  return moduleRecord.exports;
 }
 function zipEntry(buffer, wanted) {
   const bytes = Buffer.from(buffer); let cursor = 0;

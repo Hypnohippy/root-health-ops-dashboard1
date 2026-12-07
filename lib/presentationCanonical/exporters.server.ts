@@ -242,8 +242,17 @@ export async function buildCanonicalPdf(publicModel: ReturnType<typeof audienceP
       const box = item.artwork.placement === "background" ? { x: 0, y: 0, width: W, height: H } : { x: panel.x * 72, y: H - (panel.y + panel.height) * 72, width: panel.width * 72, height: panel.height * 72 };
       // Match the browser renderer's object-fit: cover instead of shrinking the
       // artwork into a small centred thumbnail. Use the same crop in both exports.
-      const cropped = await sharp(Buffer.from(bytes), { limitInputPixels: 30_000_000 }).resize({ width: Math.round(box.width * 2), height: Math.round(box.height * 2), fit: "cover", position: "centre" }).png().toBuffer();
-      const image = await pdf.embedPng(cropped);
+      const source = Buffer.from(bytes);
+      const metadata = await sharp(source, { limitInputPixels: 30_000_000 }).metadata();
+      const crop = sharp(source, { limitInputPixels: 30_000_000 }).resize({ width: Math.round(box.width * 2), height: Math.round(box.height * 2), fit: "cover", position: "centre" });
+      // JPEG artwork was previously re-encoded as a full-resolution PNG for every
+      // page, inflating ordinary eight-slide PDFs well past 10 MB. Keep the same
+      // crop and 2× output dimensions, embedding photographic/opaque art as JPEG;
+      // retain PNG only when transparency needs to be preserved.
+      const imageBytes = metadata.hasAlpha
+        ? await crop.png().toBuffer()
+        : await crop.jpeg({ quality: 88, mozjpeg: true }).toBuffer();
+      const image = metadata.hasAlpha ? await pdf.embedPng(imageBytes) : await pdf.embedJpg(imageBytes);
       page.drawImage(image, { x: box.x, y: box.y, width: box.width, height: box.height });
       if (hasBackgroundArt) {
         const base = dark ? ink : item.layout === "exercise" ? rgb(232 / 255, 240 / 255, 239 / 255) : item.layout === "summary" ? rgb(240 / 255, 245 / 255, 233 / 255) : paper;

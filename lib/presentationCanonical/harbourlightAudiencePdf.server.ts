@@ -1,7 +1,6 @@
 import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import sharp from "sharp";
 import { audiencePresentation } from "./model";
 import { buildCanonicalPdf } from "./exporters.server";
 import { HARBOURLIGHT_REVISION_2_ID, harbourlightAcceptanceRevisionModel } from "./harbourlightAcceptanceRevision";
@@ -20,9 +19,7 @@ export async function buildHarbourlightRevision2AudiencePdf() {
       throw new Error(`Harbourlight slide ${index + 1} references an unapproved PDF artwork path.`);
     }
     const imagePath = join(process.cwd(), "public", "demo", "harbourlight-revision-2", `slide-${index + 1}.webp`);
-    const source = await readFile(imagePath);
-    const jpeg = await sharp(source, { limitInputPixels: 30_000_000 }).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
-    artwork.set(index, jpeg);
+    artwork.set(index, await readFile(imagePath));
   }
 
   return buildCanonicalPdf(audiencePresentation(model), artwork);

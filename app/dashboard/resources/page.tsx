@@ -2383,7 +2383,7 @@ STYLE:
   route = "/api/ai/course";
 }
       let aiData: any = null;
-      let canonicalUsage = { calls: 0, imageCalls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+      const canonicalUsage = { calls: 0, imageCalls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
       const generationKey = JSON.stringify({ topic: title, goal: body.goal, audience: body.audience, notes: body.notes, duration: body.duration, tone: body.tone, knowledge: body.audienceKnowledgeLevel, sourceReference: body.sourceReference, instructorType: body.instructorType, learnerAudience: body.learnerAudience, deliveryContext: body.deliveryContext, fillLevel: body.fillLevel });
       if (creatorType === "presentation" && CANONICAL_PRESENTATION_ENABLED) {
         let plan = canonicalDraftKey === generationKey ? canonicalPlanDraft : null;

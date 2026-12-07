@@ -143,7 +143,7 @@ test("Root Calm default uses prominent artwork, dark-green presentation canvases
 
 test("Harbourlight audience PDF contains eight 16:9 pages with embedded slide artwork and no private projection", async () => {
   const bytes = await harbourlightPdf.buildHarbourlightRevision2AudiencePdf();
-  assert.ok(bytes.byteLength < 10_000_000, "the download compresses artwork without changing the source assets");
+  assert.ok(bytes.byteLength < 10_000_000, "the eight-slide PDF stays within its 10 MB download-size regression budget");
   const pdf = await PDFDocument.load(bytes);
   assert.equal(pdf.getPageCount(), 8);
   for (const [index, page] of pdf.getPages().entries()) {
@@ -157,7 +157,7 @@ test("Harbourlight audience PDF contains eight 16:9 pages with embedded slide ar
   const audience = revision.harbourlightAcceptanceRevisionModel("audience");
   assert.doesNotMatch(JSON.stringify(audience), /speaker_notes|Teaching script|Background knowledge|Presenter safeguards|consultant briefing/i);
   const exporter = fs.readFileSync("lib/presentationCanonical/exporters.server.ts", "utf8");
-  assert.match(exporter, /item\.layout === "hero" \|\| item\.artwork\.contrast === "dark"/, "PDF follows each slide's approved Root Calm contrast mode");
+  assert.match(exporter, /const dark = \["hero", "framework", "exercise", "summary"\]\.includes\(item\.layout\) \|\| item\.artwork\.contrast === "dark"/, "PDF follows each slide's approved Root Calm contrast mode");
   assert.match(exporter, /const headings = item\.audience\.columnHeadings \?\?/, "PDF preserves authored evidence headings");
 });
 

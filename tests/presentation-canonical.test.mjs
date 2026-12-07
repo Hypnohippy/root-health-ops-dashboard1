@@ -9,12 +9,12 @@ const ts = require("typescript");
 function loadTs(relativePath, cache = new Map(), mocks = {}) {
   const file = path.resolve(relativePath);
   if (cache.has(file)) return cache.get(file).exports;
-  const module = { exports: {} }; cache.set(file, module);
+  const moduleRecord = { exports: {} }; cache.set(file, moduleRecord);
   const source = fs.readFileSync(file, "utf8");
   const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
   const localRequire = (name) => mocks[name] ? mocks[name] : name.startsWith(".") ? loadTs(path.resolve(path.dirname(file), `${name}.ts`), cache, mocks) : require(name);
-  new Function("require", "module", "exports", output)(localRequire, module, module.exports);
-  return module.exports;
+  new Function("require", "module", "exports", output)(localRequire, moduleRecord, moduleRecord.exports);
+  return moduleRecord.exports;
 }
 
 const model = loadTs("lib/presentationCanonical/model.ts");
