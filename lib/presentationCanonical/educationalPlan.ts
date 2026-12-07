@@ -48,7 +48,9 @@ export function assessTeachingUnit(unitInput: any, brief = "") {
   const required = (field: string, value: any, min = 8) => { if (words(str(value)) < min) issues.push({ slide, field, reason: `Needs at least ${min} meaningful words.` }); };
   required("learning_objective", d.learning_objective, 5); required("teaching_approach", d.teaching_approach, 8);
   required("slide_title", u.slide_title, 2); required("slide_goal", u.slide_goal, 3);
-  if (!Array.isArray(u.bullets) || u.bullets.length < 1 || u.bullets.length > 4) issues.push({ slide, field: "bullets", reason: "Use one to four concise audience-facing statements." });
+  if (!Array.isArray(u.bullets) || u.bullets.length < 1 || u.bullets.length > 3) issues.push({ slide, field: "bullets", reason: "Use one to three essential audience-facing statements; keep explanation and facilitation in private guidance." });
+  if (Array.isArray(u.bullets) && u.bullets.some((item: unknown) => words(str(item)) > 24)) issues.push({ slide, field: "audience_density", reason: "Shorten a long audience statement to its essential learning point; preserve its explanation in private guidance." });
+  if (str(u.audience_prompt) && words(str(u.audience_prompt)) > 24) issues.push({ slide, field: "audience_density", reason: "Keep the audience question concise; move activity instructions to private facilitation guidance." });
   required("teaching_script", g.teaching_script, Math.max(80, Math.ceil(teaching * 65)));
   if ((str(g.teaching_script).match(/[.!?](?:\s|$)/g) || []).length < 3) issues.push({ slide, field: "teaching_script_depth", reason: "Use a complete spoken explanation with several connected sentences, not a prompt or summary." });
   required("background_knowledge", g.background_knowledge, 20);
@@ -85,6 +87,7 @@ export function canonicalUnitRepairFeedback(input: any, requestedUnitNumbers: nu
     teaching_script: "Write complete ready-to-say dialogue that teaches the concept for its declared teaching time; do not count activities or prompts as speech.",
     teaching_script_depth: "Replace the short summary with several connected explanatory sentences.",
     audience_privacy: "Remove references to private notes, presenter scripts or facilitator guidance from audience-facing titles, statements and prompts. If reflection is intended, invite an optional individual reflection in audience language.",
+    audience_density: "Reduce visible audience copy to its essential point and one concise prompt. Preserve full explanations and practical instructions in private presenter guidance.",
     privacy: "Remove prompts for real personal or health disclosure; use an optional fictional or general work scenario.",
     "activity.debrief": "Add a practical close that draws out the learning without soliciting personal disclosures.",
     "activity.instructions": "Give clear, safe instructions for the planned activity.",

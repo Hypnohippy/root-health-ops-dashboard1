@@ -63,7 +63,25 @@ function professionalTeachingDesign(model: CanonicalPresentation): CanonicalPres
   };
 }
 
-const presenterModel = professionalTeachingDesign(adaptOpsResource(resource));
+const savedPresenterModel = professionalTeachingDesign(adaptOpsResource(resource));
+
+// Display-only composition sample. The accepted source snapshot and full presenter guidance
+// stay untouched; only this one visible slide is condensed to demonstrate the general
+// Root Calm audience-copy rule before any broader saved-deck rewrite is considered.
+const presenterModel: CanonicalPresentation = {
+  ...savedPresenterModel,
+  slides: savedPresenterModel.slides.map((slide, index) => index === 0 ? {
+    ...slide,
+    audience: {
+      ...slide.audience,
+      statements: [
+        "Fatigue can reduce focus during a changing hotel shift.",
+        "Work cues show what to check, not the cause.",
+      ],
+      prompt: "What work cue can we notice in a fictional late-shift scenario?",
+    },
+  } : slide),
+};
 
 /** Static, fictional and read-only: the audience result is allowlisted before it reaches the client. */
 export function harbourlightDemoModel(view: "presenter"): CanonicalPresentation;

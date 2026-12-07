@@ -89,6 +89,17 @@ test("coherent package requires slide-specific rationale, teaching content and a
   assert.ok(result.issues.some(issue => issue.slide === 6 && issue.field === "timing"));
 });
 
+test("audience copy stays concise while full teaching substance remains in private guidance", () => {
+  const compact = design("Fatigue at work", 7);
+  compact.bullets = ["A short learning point", "One relevant hotel example"];
+  assert.equal(education.assessTeachingUnit(compact, "hotel teams").complete, true);
+  const crowded = structuredClone(compact);
+  crowded.bullets = ["This visible statement is much too long for a large-screen slide and includes several separate ideas that should instead be explained in the private teaching script."];
+  const result = education.assessTeachingUnit(crowded, "hotel teams");
+  assert.ok(result.issues.some(issue => issue.field === "audience_density"));
+  assert.match(fs.readFileSync("app/api/ai/presentation-outline/route.ts", "utf8"), /one essential learning point, usually one or two concise supporting statements/);
+});
+
 test("unit validation scales spoken guidance to teaching time and avoids rejecting concise contextual examples", () => {
   const unit = design("Guest demand", 8);
   unit.educational_design.workplace_examples = ["Handling multiple guest inquiries during check-ins."];

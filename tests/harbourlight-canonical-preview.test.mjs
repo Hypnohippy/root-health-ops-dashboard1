@@ -26,6 +26,12 @@ test("fictional Harbourlight uses the existing eight saved slides and local copi
   assert.equal(model.source.resourceId, "fictional-harbourlight-demo");
   assert.match(model.title, /Steadier Shift/);
   assert.equal(model.slides.length, 8);
+  assert.equal(model.slides[0].audience.statements.length, 2, "the one-slide display sample demonstrates concise audience copy");
+  assert.match(model.slides[0].audience.prompt, /fictional late-shift scenario/);
+  const saved = JSON.parse(fs.readFileSync("lib/presentationCanonical/harbourlight-preview-resource.json", "utf8"));
+  const sourceModel = loadTs("lib/presentationCanonical/model.ts").adaptOpsResource(saved);
+  assert.equal(saved.content.slides[0].bullets.length, 3, "the accepted source snapshot remains unchanged");
+  assert.equal(model.slides[0].presenter.notes, sourceModel.slides[0].presenter.notes, "the full private guidance remains intact");
   assert.equal(model.source.brief.status, "recorded");
   assert.match(model.source.brief.requirements, /fictional/i);
   assert.equal("organisation_id" in model.source, false);
@@ -71,4 +77,14 @@ test("fictional route is read-only, bypasses tenant fetches, and hides consultan
   assert.match(player, /!fictionalDemo && <a href=\{`\/dashboard\/resources/);
   assert.match(player, /BroadcastChannel\(channelName\(resourceId\)\)/);
   assert.match(player, /localStorage\.setItem\(syncKey\(resourceId\)/);
+});
+
+test("Root Calm default uses prominent artwork, dark-green presentation canvases and high-contrast footers", () => {
+  const css = fs.readFileSync("app/dashboard/resources/solution-slides.css", "utf8");
+  const direction = fs.readFileSync("lib/presentationCanonical/rootCalmAdapter.ts", "utf8");
+  assert.match(css, /\.root-canvas\{aspect-ratio:16\/9;\s*background:var\(--root-ink\)/);
+  assert.match(css, /\.root-art-panel \.root-art\{left:auto;\s*width:46%\}/);
+  assert.match(css, /font-size:1cqw;\s*font-weight:600;\s*letter-spacing:\.16em;\s*color:#e0eadc/);
+  assert.match(css, /\.root-framework \.root-next/);
+  assert.match(direction, /contrast: lightCanvas \? "light" : "dark"/);
 });
