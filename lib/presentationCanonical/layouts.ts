@@ -30,9 +30,11 @@ export const PRESENTATION_LAYOUTS = {
 export const PRESENTATION_GEOMETRY = {
   page: { width: 13.333333, height: 7.5 },
   margin: { left: 0.72, right: 0.66, top: 0.42, bottom: 0.32 },
-  textColumn: { x: 0.82, width: 7.35, right: 8.17 },
-  artworkPanel: { x: 8.55, y: 2.15, width: 4.12, height: 2.75 },
-  audiencePrompt: { x: 0.82, y: 6.0, width: 7.35, height: 0.62 },
+  // Root Calm's panel composition gives artwork 46% of the full slide height and
+  // width. Keep exported slide artwork/text areas aligned with that audience canvas.
+  textColumn: { x: 0.72, width: 6.25, right: 6.97 },
+  artworkPanel: { x: 7.2, y: 0, width: 6.133333, height: 7.5 },
+  audiencePrompt: { x: 0.72, y: 6.0, width: 6.25, height: 0.62 },
   footer: { y: 7.02, height: 0.2 },
 } as const;
 

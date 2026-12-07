@@ -90,5 +90,5 @@ export function harbourlightDemoModel(view: "presenter" | "audience"): Canonical
 export function harbourlightDemoModel(view: "presenter" | "audience"): CanonicalPresentation | AudienceViewPresentation {
   if (view === "presenter") return presenterModel;
   const safe = audiencePresentation(presenterModel);
-  return { title: safe.title, slides: safe.slides.map(slide => ({ ...slide, audience: { ...slide.audience, purpose: "" } })) };
+  return { title: safe.title, employerName: safe.employerName, slides: safe.slides.map(slide => ({ ...slide, audience: { ...slide.audience, purpose: "" } })) };
 }

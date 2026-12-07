@@ -17,10 +17,9 @@ export function audienceSlide(input: unknown, includePurpose = false) {
 }
 export function audienceResource(input: unknown) {
   const r = object(input), c = object(r.content);
-  const includePurpose = object(c.canonical_source_brief).version === 1;
   return { id: string(r.id), title: string(r.title), resource_type: string(r.resource_type),
     created_at: string(r.created_at), updated_at: string(r.updated_at),
-    content: { ...(creativeDirection(c.creative_direction) ? { creative_direction: creativeDirection(c.creative_direction) } : {}), slides: Array.isArray(c.slides) ? c.slides.map(slide => audienceSlide(slide, includePurpose)) : [] } };
+    content: { ...(creativeDirection(c.creative_direction) ? { creative_direction: creativeDirection(c.creative_direction) } : {}), slides: Array.isArray(c.slides) ? c.slides.map(slide => audienceSlide(slide)) : [] } };
 }
 export function withSolutionLayouts(input: unknown, measurement: string) {
   const p = object(input);

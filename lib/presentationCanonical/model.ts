@@ -8,6 +8,16 @@ const strings = (value: unknown, limit = 8) => Array.isArray(value) ? value.filt
 export type AudienceKnowledgeLevel = "beginner" | "experienced" | "instructor";
 export type CanonicalBrief = {
   status: "recorded" | "legacy-partial";
+  /** Exact employer name supplied in the approved commission; never inferred from prose. */
+  employerName: string;
+  /** Context explicitly approved for employer-facing documents. */
+  employerContext: string;
+  /** Separate context explicitly approved for the authorised external consultant. */
+  consultantContext: string;
+  consultantRationale: string;
+  consultantShareApproved: boolean;
+  /** Delivery arrangements explicitly approved for employer-facing documents. */
+  deliveryArrangements: string;
   topic: string;
   interventionName: string;
   sourceReference: string;
@@ -98,6 +108,12 @@ export function sourceBriefFromCreator(input: unknown): Omit<CanonicalBrief, "st
   const requirements = text(brief.requirements, 8000);
   const sourceReference = text(brief.sourceReference, 120) || requirements.match(/^(?:proposal request id|root health v2 reference|source request reference)\s*:\s*([^\r\n]{1,120})/im)?.[1]?.trim() || "";
   return {
+    employerName: text(brief.employerName, 240),
+    employerContext: text(brief.employerContext, 3000),
+    consultantContext: text(brief.consultantContext, 3000),
+    consultantRationale: text(brief.consultantRationale, 2000),
+    consultantShareApproved: brief.consultantShareApproved === true,
+    deliveryArrangements: text(brief.deliveryArrangements, 2000),
     topic: text(brief.topic, 240), interventionName: text(brief.interventionName || brief.topic, 240), sourceReference,
     objective: text(brief.objective, 2000), audience: text(brief.audience, 1000),
     audienceKnowledgeLevel: normaliseKnowledge(brief.audienceKnowledgeLevel), instructorType: text(brief.instructorType, 120),
@@ -116,7 +132,8 @@ function briefFromContent(content: Json): CanonicalBrief {
   }
   // Legacy records were not rewritten to invent a brief. Only facts present in the saved output are mapped.
   return {
-    status: "legacy-partial", topic: text(content.title), interventionName: text(content.title), sourceReference: "",
+    status: "legacy-partial", employerName: "", employerContext: "", consultantContext: "", consultantRationale: "", consultantShareApproved: false, deliveryArrangements: "",
+    topic: text(content.title), interventionName: text(content.title), sourceReference: "",
     objective: text(content.objective), audience: text(content.audience),
     audienceKnowledgeLevel: "unspecified", instructorType: "", learnerAudience: text(content.intended_reader),
     deliveryContext: "", duration: text(content.duration || content.estimated_learning_time), tone: "", fillLevel: "",
@@ -239,7 +256,7 @@ export function adaptOpsResource(resourceInput: unknown): CanonicalPresentation 
 /** Audience projection is an allowlist; source brief and presenter guidance never cross this boundary. */
 export function audiencePresentation(input: CanonicalPresentation) {
   return {
-    schemaVersion: input.schemaVersion, title: input.title, objective: input.objective,
+    schemaVersion: input.schemaVersion, title: input.title, employerName: input.source.brief.employerName, objective: input.objective,
     audienceTakeaway: input.audienceTakeaway, presentationStyle: input.presentationStyle,
     learningObjectives: input.learningObjectives, audience: input.audience,
     slides: input.slides.map(slide => ({ id: slide.id, layout: slide.layout, audience: slide.audience, artwork: slide.artwork })),
@@ -247,4 +264,4 @@ export function audiencePresentation(input: CanonicalPresentation) {
 }
 
 export type AudiencePresentation = ReturnType<typeof audiencePresentation>;
-export type AudienceViewPresentation = Pick<AudiencePresentation, "title" | "slides">;
+export type AudienceViewPresentation = Pick<AudiencePresentation, "title" | "slides" | "employerName">;

@@ -821,6 +821,12 @@ const [creatorLearnerAudience, setCreatorLearnerAudience] =
   useState("members of the public");
 const [creatorAudienceKnowledgeLevel, setCreatorAudienceKnowledgeLevel] =
   useState<"beginner" | "experienced" | "instructor">("beginner");
+const [creatorEmployerName, setCreatorEmployerName] = useState("");
+const [creatorEmployerContext, setCreatorEmployerContext] = useState("");
+const [creatorConsultantContext, setCreatorConsultantContext] = useState("");
+const [creatorConsultantRationale, setCreatorConsultantRationale] = useState("");
+const [creatorConsultantShareApproved, setCreatorConsultantShareApproved] = useState(false);
+const [creatorDeliveryArrangements, setCreatorDeliveryArrangements] = useState("");
 const [creatorSourceReference, setCreatorSourceReference] = useState("");
 const [creatorAggregateContextConfirmed, setCreatorAggregateContextConfirmed] = useState(false);
 const [creatorDeliveryContext, setCreatorDeliveryContext] =
@@ -950,6 +956,12 @@ const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
       );
 
       setCreatorAudience(seed.audience || "Workplace audience");
+      setCreatorEmployerName(typeof seed.employerName === "string" ? seed.employerName : "");
+      setCreatorEmployerContext(typeof seed.employerContext === "string" ? seed.employerContext : "");
+      setCreatorConsultantContext(typeof seed.consultantContext === "string" ? seed.consultantContext : "");
+      setCreatorConsultantRationale(typeof seed.consultantRationale === "string" ? seed.consultantRationale : "");
+      setCreatorConsultantShareApproved(seed.consultantShareApproved === true);
+      setCreatorDeliveryArrangements(typeof seed.deliveryArrangements === "string" ? seed.deliveryArrangements : "");
       setCreatorDuration(seed.duration || "45 minutes");
       setCreatorInstructorType("workplace trainer");
       setCreatorLearnerAudience("companies or workplace teams");
@@ -2454,6 +2466,12 @@ STYLE:
 }
       if (creatorType === "presentation" && CANONICAL_PRESENTATION_ENABLED && content && typeof content === "object") {
         const sourceValues = sourceBriefFromCreator({
+          employerName: creatorEmployerName,
+          employerContext: creatorEmployerContext,
+          consultantContext: creatorConsultantContext,
+          consultantRationale: creatorConsultantRationale,
+          consultantShareApproved: creatorConsultantShareApproved,
+          deliveryArrangements: creatorDeliveryArrangements,
           topic: title,
           objective: creatorGoal,
           audience: creatorAudience,
@@ -4329,7 +4347,15 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setCreatorOpen(true)}
+              onClick={() => {
+                setCreatorEmployerName("");
+                setCreatorEmployerContext("");
+                setCreatorConsultantContext("");
+                setCreatorConsultantRationale("");
+                setCreatorConsultantShareApproved(false);
+                setCreatorDeliveryArrangements("");
+                setCreatorOpen(true);
+              }}
               className="rounded-full bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
             >
               + Create Resource
@@ -6635,6 +6661,22 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
 
               {CANONICAL_PRESENTATION_ENABLED && creatorType === "presentation" ? (
                 <div>
+                  <label htmlFor="creator-employer-name" className="block text-xs font-medium text-slate-300">Commissioning organisation (verified employer name)</label>
+                  <input id="creator-employer-name" value={creatorEmployerName} onChange={(e) => setCreatorEmployerName(e.target.value)} maxLength={240} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Leave blank until confirmed" />
+                  <p className="mt-1 text-[11px] text-slate-400">Use the exact name recorded in the approved commission. If not confirmed, downloaded documents stay labelled Draft.</p>
+                  <label htmlFor="creator-employer-context" className="mt-3 block text-xs font-medium text-slate-300">Employer-approved context for the proposal</label>
+                  <textarea id="creator-employer-context" value={creatorEmployerContext} onChange={(e) => setCreatorEmployerContext(e.target.value)} maxLength={3000} rows={2} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="De-identified context approved for sharing with the commissioning organisation" />
+                  <label htmlFor="creator-consultant-context" className="mt-3 block text-xs font-medium text-slate-300">Separate context approved for the authorised consultant</label>
+                  <textarea id="creator-consultant-context" value={creatorConsultantContext} onChange={(e) => setCreatorConsultantContext(e.target.value)} maxLength={3000} rows={2} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Only de-identified organisational context the consultant is authorised to receive" />
+                  <label htmlFor="creator-consultant-rationale" className="mt-3 block text-xs font-medium text-slate-300">Intervention selection rationale approved for the consultant</label>
+                  <textarea id="creator-consultant-rationale" value={creatorConsultantRationale} onChange={(e) => setCreatorConsultantRationale(e.target.value)} maxLength={2000} rows={2} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Explain the selection using only information the consultant may receive" />
+                  <label htmlFor="creator-delivery-arrangements" className="mt-3 block text-xs font-medium text-slate-300">Delivery arrangements approved for the employer and, if authorised, the consultant</label>
+                  <textarea id="creator-delivery-arrangements" value={creatorDeliveryArrangements} onChange={(e) => setCreatorDeliveryArrangements(e.target.value)} maxLength={2000} rows={2} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Confirmed format, venue/online setup, equipment or coordination" />
+                  <label className="mt-3 flex items-start gap-2 text-xs text-slate-300">
+                    <input type="checkbox" checked={creatorConsultantShareApproved} onChange={(e) => setCreatorConsultantShareApproved(e.target.checked)} className="mt-0.5" />
+                    <span>I confirm that the separate consultant context, rationale and delivery arrangements are approved for sharing with the authorised consultant and contain no identifiable employee information.</span>
+                  </label>
+                  <p className="mt-1 text-[11px] text-slate-400">The employer proposal uses employer-approved fields only. The consultant package uses its separate approved context plus presenter guidance. Internal notes and workforce evidence stay private unless intentionally included in the approved consultant context.</p>
                   <label className="block text-xs font-medium text-slate-300">
                     Audience knowledge level
                   </label>

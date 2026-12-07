@@ -4,7 +4,7 @@ import { creativeDirection } from "@/lib/creativeDirection";
 import "./solution-slides.css";
 
 // A shared audience-only renderer. Private notes are never consulted here.
-export default function SolutionSlide({ slide, showArtwork = true, index = 0, total, evidenceHeadings, evidenceEyebrow, purpose }: { slide: unknown; showArtwork?: boolean; index?: number; total?: number; evidenceHeadings?: [string, string]; evidenceEyebrow?: string; purpose?: string }) {
+export default function SolutionSlide({ slide, showArtwork = true, index = 0, total, evidenceHeadings, evidenceEyebrow, purpose, employerName }: { slide: unknown; showArtwork?: boolean; index?: number; total?: number; evidenceHeadings?: [string, string]; evidenceEyebrow?: string; purpose?: string; employerName?: string }) {
   const s = audienceSlide(slide);
   const image = s.active_image_source === "upload" ? s.uploaded_image_url : s.generated_image_url || s.uploaded_image_url;
   const c = creativeDirection(s.creative_direction);
@@ -27,7 +27,7 @@ export default function SolutionSlide({ slide, showArtwork = true, index = 0, to
             <ol className="root-takeaways">{s.bullets.map((b, i) => <li key={i}><span>{String(i + 1).padStart(2, "0")}</span>{b}</li>)}</ol>}
           {s.audience_prompt && c.layout !== "exercise" && <p className="root-next">{c.layout === "summary" && <strong>Next step · </strong>}{s.audience_prompt}</p>}
         </div>
-        <footer><span>ROOT HEALTH</span><span>{String(index + 1).padStart(2, "0")}{total ? ` / ${String(total).padStart(2, "0")}` : ""}</span></footer>
+        <footer><span>{employerName ? `ROOT HEALTH · ${employerName.length > 72 ? `${employerName.slice(0, 69).trimEnd()}…` : employerName}` : "ROOT HEALTH"}</span><span>{String(index + 1).padStart(2, "0")}{total ? ` / ${String(total).padStart(2, "0")}` : ""}</span></footer>
       </div>
     </section>;
   }

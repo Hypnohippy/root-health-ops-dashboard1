@@ -5,6 +5,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { adaptOpsResource, audiencePresentation } from "@/lib/presentationCanonical/model";
 import { buildCanonicalPdf, buildCanonicalPptx } from "@/lib/presentationCanonical/exporters.server";
 import { buildCanonicalHandoverPackage } from "@/lib/presentationCanonical/handoverPackage.server";
+import { buildEmployerProposalPdf } from "@/lib/presentationCanonical/employerProposal.server";
+import { buildEmployerProposal } from "@/lib/presentationCanonical/employerProposal";
 import { canonicalArtworkMime, extractCanonicalArtworkPath } from "@/lib/presentationCanonical/storage";
 
 export const runtime = "nodejs";
@@ -21,7 +23,7 @@ function filename(value: unknown) {
 export const GET = withTenantRoute(async function GET(req: NextRequest, tenant) {
   if (process.env.NEXT_PUBLIC_CANONICAL_PRESENTATION_ENABLED !== "true") return NextResponse.json({ error: "Not found." }, { status: 404 });
   const format = req.nextUrl.searchParams.get("format");
-  if (format !== "pptx" && format !== "pdf" && format !== "package") return NextResponse.json({ error: "Choose PowerPoint, audience PDF or consultant handover package." }, { status: 400 });
+  if (format !== "pptx" && format !== "pdf" && format !== "package" && format !== "employer-proposal") return NextResponse.json({ error: "Choose employer proposal, PowerPoint, audience PDF or consultant handover package." }, { status: 400 });
 
   const resourceId = req.nextUrl.pathname.split("/").filter(Boolean).at(-2) || "";
   if (!resourceId || resourceId.length > 120) return NextResponse.json({ error: "Presentation not found." }, { status: 404 });
@@ -30,8 +32,11 @@ export const GET = withTenantRoute(async function GET(req: NextRequest, tenant) 
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
   const model = adaptOpsResource(resource);
+  if (format === "package" && !model.source.brief.consultantShareApproved) {
+    return NextResponse.json({ error: "Confirm consultant sharing approval for the saved context before creating this handover." }, { status: 400 });
+  }
   const artwork = new Map<number, Uint8Array>();
-  for (let index = 0; index < model.slides.length; index++) {
+  for (let index = 0; format !== "employer-proposal" && index < model.slides.length; index++) {
     const item = model.slides[index];
     if (!item.artwork.url) continue;
     const path = extractCanonicalArtworkPath(item.artwork.url, tenant.organisationId, resourceId, model.title, supabaseUrl, item.artwork.source);
@@ -46,12 +51,13 @@ export const GET = withTenantRoute(async function GET(req: NextRequest, tenant) 
   }
 
   try {
-    const bytes = format === "package" ? await buildCanonicalHandoverPackage(model, artwork) : format === "pptx" ? await buildCanonicalPptx(model, artwork) : await buildCanonicalPdf(audiencePresentation(model), artwork);
-    const ext = format === "package" ? "zip" : format;
+    const bytes = format === "package" ? await buildCanonicalHandoverPackage(model, artwork) : format === "pptx" ? await buildCanonicalPptx(model, artwork) : format === "employer-proposal" ? await buildEmployerProposalPdf(model) : await buildCanonicalPdf(audiencePresentation(model), artwork);
+    const ext = format === "package" ? "zip" : format === "employer-proposal" ? "pdf" : format;
     const contentType = format === "package" ? "application/zip" : format === "pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : "application/pdf";
+    const safeName = format === "employer-proposal" ? filename(buildEmployerProposal(model).title) : filename(model.source.brief.employerName ? `${model.source.brief.employerName}-${model.source.brief.interventionName || model.title}` : model.title);
     return new NextResponse(new Uint8Array(bytes), { status: 200, headers: {
       "Content-Type": contentType,
-      "Content-Disposition": `attachment; filename="${filename(model.title)}.${ext}"`,
+      "Content-Disposition": `attachment; filename="${safeName}.${ext}"`,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
     } });

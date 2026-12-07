@@ -46,6 +46,10 @@ function resource() {
     canonical_source_brief: { version: 1, values: {
       topic: "Harbourlight Hotels — Steadier Shifts", objective: "Help hotel supervisors and staff practise suitable next steps.",
       audience: "Beginner hotel supervisors and guest-facing staff at fictional Harbourlight Hotels.", audienceKnowledgeLevel: "beginner", instructorType: "workplace trainer", deliveryContext: "Workplace session", duration: "60 minutes",
+      employerName: "Harbourlight Hotels", employerContext: "Fictional hotel context for employer proposal.",
+      consultantContext: "Fictional aggregate scenario context: n=42; 59% report weekly interrupted breaks. No real people or operational data.",
+      consultantRationale: "Fictional scenario indicates a workshop on shift recovery and handovers.", consultantShareApproved: true,
+      deliveryArrangements: "60-minute workplace workshop; confirm venue and screen.",
       requirements: "FICTIONAL commissioning brief. Fictional aggregate scenario context: n=42; 59% report weekly interrupted breaks. Include hotel examples. No real people or operational data.",
       intendedOutcomes: "Participants practise a suitable next step; this is a teaching aim, not a proven result.", rationale: "",
     } },
@@ -65,7 +69,7 @@ test("Harbourlight handover preserves recorded context, labels fictional evidenc
   assert.equal(handover.fictional, true);
   assert.match(handover.context, /Fictional aggregate scenario context/);
   assert.match(handover.evidenceStatus, /Fictional/);
-  assert.match(handover.selectionRationale, /No separate intervention-selection rationale/);
+  assert.match(handover.selectionRationale, /Fictional scenario indicates/);
   assert.equal(handover.audienceKnowledge, "beginner");
   assert.equal(handover.slides.length, 7);
   assert.equal(handover.plannedMinutes, 60);
@@ -81,6 +85,18 @@ test("handover blocks direct employee identifiers instead of putting them in con
   const input = resource();
   input.content.canonical_source_brief.values.requirements += " Contact employee named Jamie Smith at jamie@example.test.";
   assert.throws(() => buildConsultantHandover(adaptOpsResource(input)), /blocked because.*identifying employee details/);
+});
+
+test("consultant handover requires explicit share approval and never substitutes raw private commissioning notes", () => {
+  const input = resource();
+  input.content.canonical_source_brief.values.consultantShareApproved = false;
+  input.content.canonical_source_brief.values.requirements = "Internal HR note: a private concern that has not been approved for consultant distribution.";
+  assert.throws(() => buildConsultantHandover(adaptOpsResource(input)), /explicit approval to share/);
+  input.content.canonical_source_brief.values.consultantShareApproved = true;
+  input.content.canonical_educational_plan.plan.evidence_boundaries = "Internal-only notes that should not be sent to consultant.";
+  const handover = buildConsultantHandover(adaptOpsResource(input));
+  assert.doesNotMatch(JSON.stringify(handover), /Internal HR note|private concern/);
+  assert.doesNotMatch(JSON.stringify(handover), /Internal-only notes/);
 });
 
 test("consultant package contains guide, editable PPTX with private notes, audience-only 16:9 PDF, and delivery readme", async () => {

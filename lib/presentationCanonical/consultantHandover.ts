@@ -40,7 +40,7 @@ function assertNoDirectIdentifiers(model: CanonicalPresentation) {
   ].filter(Boolean).join("\n");
   const patterns = [
     /\b[\w.+-]+@[\w.-]+\.[A-Z]{2,}\b/i,
-    /\b(?:employee|staff|person|participant)\s*(?:id|number|no\.?|#)\s*[:#-]?\s*[A-Z0-9-]+/i,
+    /\b(?:employee|staff|person|participant)\s+(?:id\b|number\b|no\.?\b)\s*[:#-]?\s*[A-Z0-9-]+\b|\b(?:employee|staff|person|participant)#\s*[A-Z0-9-]+\b/i,
     /\b(?:employee|staff member|participant|colleague)\s+(?:named|called)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\b/,
     /\b(?:my|our) (?:employee|team member|colleague) said\s+[“"']/i,
   ];
@@ -60,6 +60,8 @@ export type ConsultantHandoverSlide = {
 
 export type ConsultantHandover = {
   title: string;
+  employerName: string;
+  presentationTitle: string;
   fictional: boolean;
   sourceStatus: string;
   context: string;
@@ -85,6 +87,9 @@ export type ConsultantHandover = {
 export function buildConsultantHandover(model: CanonicalPresentation): ConsultantHandover {
   assertNoDirectIdentifiers(model);
   const brief = model.source.brief;
+  if (!brief.consultantShareApproved) {
+    throw new Error("Consultant handover requires explicit approval to share the saved context with an authorised consultant.");
+  }
   const plan = model.educationalPlan;
   const sourceText = [brief.requirements, brief.evidenceContext, plan?.briefInterpretation].filter(Boolean).join("\n");
   const fictional = /fictional|synthetic|scenario context/i.test(sourceText);
@@ -111,14 +116,14 @@ export function buildConsultantHandover(model: CanonicalPresentation): Consultan
     return t.total > 0 && t.teaching + t.participation + t.discussion === t.total;
   });
   const limitations = [
-    ...(plan?.evidenceBoundaries ? [plan.evidenceBoundaries] : []),
+    ...(brief.consultantContext ? ["Use only the context explicitly approved for consultant sharing; this export does not independently verify its source."] : []),
     "Client information is reproduced as recorded; it is not presented as independently verified by Root Health Ops.",
     "Illustrative workplace examples are fictional teaching scenarios, not reported employee events.",
     "Intended outcomes are learning aims, not achieved results or evidence of causal effectiveness. Root Health V2 retains responsibility for intervention assessment.",
     ...(brief.sourceReference ? [] : ["No Root Health V2 source reference is recorded in this resource; do not claim an evidence-engine recommendation." ]),
   ];
-  const equipment = /\b(?:projector|screen|display|microphone|speaker|handout|flipchart|whiteboard|breakout)\b/i.test(brief.requirements)
-    ? brief.requirements.match(/[^.\n]*(?:projector|screen|display|microphone|speaker|handout|flipchart|whiteboard|breakout)[^.\n]*/i)?.[0] || UNKNOWN
+  const equipment = /\b(?:projector|screen|display|microphone|speaker|handout|flipchart|whiteboard|breakout)\b/i.test(brief.deliveryArrangements)
+    ? brief.deliveryArrangements.match(/[^.\n]*(?:projector|screen|display|microphone|speaker|handout|flipchart|whiteboard|breakout)[^.\n]*/i)?.[0] || UNKNOWN
     : "No equipment list is recorded. Confirm the room or online setup, display, audio and any materials before delivery.";
   const preparation = [
     "Confirm the delivery format and venue or online setup; the saved brief does not specify the equipment list.",
@@ -129,18 +134,25 @@ export function buildConsultantHandover(model: CanonicalPresentation): Consultan
   ];
   const warnings = [
     ...(brief.status === "legacy-partial" ? ["The original commissioning brief was not fully recorded; unknown client details are not inferred."] : []),
+    ...(!brief.consultantContext ? ["No consultant-approved commissioning context is recorded; confirm the relevant context before delivery."] : []),
     ...slides.flatMap(slide => slide.guidance.length < 8 ? [`Slide ${slide.number} has incomplete structured presenter guidance; review before delivery.`] : []),
     ...(!timingCoherent ? [`Recorded slide timings (${plannedMinutes} minutes) do not add coherently to the commissioned duration (${expectedMinutes || "unknown"} minutes).`] : []),
     ...(!brief.deliveryContext ? ["Delivery format is not recorded; confirm with the commissioning contact."] : []),
   ];
   return {
-    title: model.title,
+    title: model.source.brief.employerName
+      ? `${model.source.brief.employerName} — Consultant Delivery Brief`
+      : `Draft — Presenter Preparation Guide`,
+    employerName: model.source.brief.employerName,
+    presentationTitle: model.source.brief.employerName
+      ? `${model.source.brief.employerName} — ${model.source.brief.interventionName || model.source.brief.topic || model.title}`
+      : `Draft — ${model.source.brief.interventionName || model.source.brief.topic || model.title}`,
     fictional,
     sourceStatus: brief.status === "recorded" ? "Complete commissioning fields are saved with this presentation." : "Only a partial historical brief is available; missing details are not inferred.",
-    context: brief.requirements || brief.evidenceContext || plan?.briefInterpretation || "Commissioning context is not recorded.",
-    selectionRationale: brief.rationale || "No separate intervention-selection rationale is recorded. Describe this as the intervention in the saved commission; do not attribute it to a Root recommendation without a recorded source.",
-    evidenceStatus: fictional ? "Fictional commissioning and scenario context; not real workforce evidence." : brief.evidenceContext ? "Source context is recorded in the commission; its verification status is not established by this export." : "No workforce evidence context is recorded.",
-    evidenceContext: brief.evidenceContext || (fictional ? "Fictional aggregate figures appear in the recorded commissioning requirements and are labelled as scenario context." : "No separate evidence-context field was supplied."),
+    context: brief.consultantContext || "No consultant-approved context is recorded; confirm the relevant information with the authorised commissioning contact.",
+    selectionRationale: brief.consultantRationale || "No consultant-approved selection rationale is recorded. Describe this as the intervention in the saved commission; do not attribute it to a Root recommendation without a recorded source.",
+    evidenceStatus: fictional ? "Fictional commissioning and scenario context; not real workforce evidence." : brief.consultantContext ? "Only context approved for consultant sharing is included; its verification status is not established by this export." : "No consultant-approved workforce context is recorded.",
+    evidenceContext: fictional ? "Fictional commissioning context only; no real workforce evidence is represented." : brief.consultantContext ? "Only the context explicitly approved for the consultant is included here. Its source verification status is not established by this export." : "No consultant-approved evidence context was supplied.",
     audience: brief.audience || model.audience.description || UNKNOWN,
     audienceKnowledge: brief.audienceKnowledgeLevel === "unspecified" ? UNKNOWN : brief.audienceKnowledgeLevel,
     objectives: model.learningObjectives,

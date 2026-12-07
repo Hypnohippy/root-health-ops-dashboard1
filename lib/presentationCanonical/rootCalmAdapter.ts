@@ -4,7 +4,7 @@ import type { CanonicalSlide } from "./model";
 /** Adapt the canonical audience projection to Root's established shared slide renderer. */
 type RootAudienceSlide = Pick<CanonicalSlide, "layout" | "audience" | "artwork">;
 
-export function rootCalmSlideProps(slide: RootAudienceSlide) {
+export function rootCalmSlideProps(slide: RootAudienceSlide, employerName = "") {
   const source = slide.artwork.source;
   const placement = slide.artwork.placement;
   const layout = String(slide.layout) === "reflection" ? "exercise" : slide.layout;
@@ -27,6 +27,7 @@ export function rootCalmSlideProps(slide: RootAudienceSlide) {
         contrast,
       },
     },
+    employerName,
     ...(layout === "evidence" ? {
       evidenceHeadings: slide.audience.columnHeadings || ["What is known", "What to learn next"] as [string, string],
       evidenceEyebrow: "WORKPLACE CONTEXT",

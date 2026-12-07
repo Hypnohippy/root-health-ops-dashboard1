@@ -52,12 +52,13 @@ export async function buildConsultantGuidePdf(model: CanonicalPresentation) {
   newPage();
   draw("CONSULTANT BRIEFING & DELIVERY GUIDE", bold, 10, accent, 0, 1.2); top += 12;
   draw(guide.title, bold, 25, ink, 0, 1.14);
+  draw(guide.presentationTitle, italic, 12, muted, 0, 1.25);
   draw("Private presenter material. Share the separate Audience PDF with participants; do not project or screen-share this guide.", italic, 10, muted);
   field("Record status", guide.sourceStatus, { notice: guide.warnings.length > 0 });
-  if (guide.fictional) field("Fictional example", "This Harbourlight commissioning record and its scenario figures are fictional test material; they are not real client or employee evidence.", { notice: true });
+  if (guide.fictional) field("Fictional example", `${guide.employerName || "This commissioning record"} and its scenario information are fictional test material; they are not real client or employee evidence.`, { notice: true });
 
   heading("1. Client and intervention briefing");
-  field("Employer context and commissioning brief", guide.context);
+  field("Consultant-approved employer context", guide.context);
   field("Why this intervention was selected", guide.selectionRationale);
   field("Evidence status", guide.evidenceStatus);
   field("Recorded evidence context", guide.evidenceContext);

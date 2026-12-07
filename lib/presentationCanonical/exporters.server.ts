@@ -1,5 +1,6 @@
 import "server-only";
 import PptxGenJS from "pptxgenjs";
+import sharp from "sharp";
 import { PDFDocument, rgb, StandardFonts, type PDFPage, type PDFFont } from "pdf-lib";
 import type { CanonicalPresentation, CanonicalSlide } from "./model";
 import { audiencePresentation } from "./model";
@@ -16,6 +17,20 @@ function addArtwork(slide: PptxGenJS.Slide, slideModel: CanonicalSlide, bytes: A
     const box = PRESENTATION_GEOMETRY.artworkPanel;
     slide.addImage({ data, x: box.x, y: box.y, w: box.width, h: box.height, sizing: { type: "contain", x: box.x, y: box.y, w: box.width, h: box.height } });
   }
+}
+
+function slidePalette(item: CanonicalSlide) {
+  // Mirrors solution-slides.css: Root Calm uses dark canvases for hero,
+  // framework, exercise and summary, with light evidence/divider variants.
+  const dark = ["hero", "framework", "exercise", "summary"].includes(item.layout) || item.artwork.contrast === "dark";
+  const background = item.layout === "exercise" ? "244E43" : item.layout === "summary" ? "1D4B40" : item.layout === "divider" && !dark ? "DAE5D4" : dark ? "173F35" : "F6F4ED";
+  return { dark, background };
+}
+
+function brandedTitle(model: CanonicalPresentation) {
+  const employer = model.source.brief.employerName.trim();
+  const intervention = model.source.brief.interventionName || model.source.brief.topic || model.title;
+  return employer ? `${employer} — ${intervention}` : `Draft — ${intervention}`;
 }
 
 function addPptxArtworkContrast(slide: PptxGenJS.Slide, background: string) {
@@ -47,13 +62,14 @@ function estimatePptxTextHeight(value: string, widthInches: number, fontSize: nu
 
 function addPptxSlide(pptx: PptxGenJS, model: CanonicalPresentation, item: CanonicalSlide, index: number, artwork?: Artwork) {
   const slide = pptx.addSlide();
-  const background = item.layout === "hero" ? "173F35" : item.layout === "exercise" ? "E8F0EF" : item.layout === "summary" ? "F0F5E9" : "F6F4ED";
+  const { background, dark } = slidePalette(item);
   slide.background = { color: background };
   const hasBackgroundArt = !!artwork && item.artwork.placement === "background";
   const hasPanelArt = !!artwork && item.artwork.placement === "panel";
   if (hasBackgroundArt) { addArtwork(slide, item, artwork!); addPptxArtworkContrast(slide, background); }
-  const dark = item.layout === "hero", ink = dark ? "FFFFFF" : "173F35";
-  addText(slide, "ROOT HEALTH LEARNING", 0.72, 0.42, 8.8, 0.25, { fontSize: 9, bold: true, charSpacing: 1.2, color: dark ? "C9DCAB" : "547067" });
+  const ink = dark ? "FFFFFF" : "173F35";
+  const employer = model.source.brief.employerName.trim();
+  addText(slide, employer ? `ROOT HEALTH LEARNING  ·  ${employer}` : "ROOT HEALTH LEARNING  ·  DRAFT — ORGANISATION UNCONFIRMED", 0.72, 0.42, 8.8, 0.25, { fontSize: 9, bold: true, charSpacing: 1.2, color: dark ? "C9DCAB" : "547067" });
   const safeWidth = hasPanelArt || hasBackgroundArt ? PRESENTATION_GEOMETRY.textColumn.width : 11.9;
   addText(slide, item.audience.title || model.title, 0.72, 0.92, safeWidth, 0.8, { fontSize: 27, bold: true, color: ink });
   if (item.audience.purpose) addText(slide, item.audience.purpose, 0.72, 1.75, safeWidth, 0.7, { fontSize: 14, color: dark ? "E7EFE8" : "547067" });
@@ -66,12 +82,12 @@ function addPptxSlide(pptx: PptxGenJS, model: CanonicalPresentation, item: Canon
     const remaining = item.audience.prompt ? statements : statements.slice(1);
     let y = startY;
     const promptHeight = Math.min(1.65, estimatePptxTextHeight(exerciseText, colWidth - 0.35, 22, 0.85));
-    slide.addShape("roundRect", { x: 0.78, y: y - 0.08, w: colWidth + 0.16, h: promptHeight + 0.16, rectRadius: 0.06, line: { color: "D9DED4", transparency: 100 }, fill: { color: "FFFFFF" } });
-    addText(slide, exerciseText, 0.9, y, colWidth - 0.24, promptHeight, { fontSize: 22, bold: true, color: ink, valign: "middle" });
+    slide.addShape("rect", { x: 0.78, y: y + 0.05, w: 0.045, h: Math.max(0.55, promptHeight - 0.1), line: { color: "C9DCAB", transparency: 100 }, fill: { color: "C9DCAB" } });
+    addText(slide, exerciseText, 0.98, y, colWidth - 0.32, promptHeight, { fontSize: 22, bold: true, color: ink, valign: "middle" });
     y += promptHeight + 0.16;
-    for (const text of remaining) {
+    for (const [step, text] of remaining.entries()) {
       const height = estimatePptxTextHeight(text, colWidth - 0.25, 15.5, 0.42);
-      addText(slide, `•  ${text}`, 0.95, y, colWidth - 0.3, height, { fontSize: 15.5, color: ink, valign: "top" });
+      addText(slide, `${step + 1}.  ${text}`, 0.95, y, colWidth - 0.3, height, { fontSize: 15.5, color: ink, valign: "top" });
       y += height + 0.04;
     }
   } else statements.forEach((text, i) => {
@@ -93,7 +109,7 @@ function addPptxSlide(pptx: PptxGenJS, model: CanonicalPresentation, item: Canon
 
 export async function buildCanonicalPptx(model: CanonicalPresentation, artwork: Map<number, Artwork>) {
   const pptx = new PptxGenJS();
-  pptx.layout = "LAYOUT_WIDE"; pptx.author = "Root Health"; pptx.subject = model.objective; pptx.title = model.title; pptx.company = "Root Health";
+  pptx.layout = "LAYOUT_WIDE"; pptx.author = "Root Health"; pptx.subject = model.objective; pptx.title = brandedTitle(model); pptx.company = model.source.brief.employerName.trim() || "Root Health";
   model.slides.forEach((item, index) => addPptxSlide(pptx, model, item, index, artwork.get(index)));
   return Buffer.from(await pptx.write({ outputType: "nodebuffer", compression: true }) as Buffer);
 }
@@ -209,34 +225,37 @@ export function fitExerciseLayout(prompt: string, statements: string[], font: PD
   throw new Error("Audience exercise content exceeds the available PDF layout height at the minimum readable size.");
 }
 
-function embedPdfArtwork(pdf: PDFDocument, bytes: Artwork) {
-  return bytes[0] === 0xff && bytes[1] === 0xd8 ? pdf.embedJpg(bytes) : pdf.embedPng(bytes);
-}
-
 export async function buildCanonicalPdf(publicModel: ReturnType<typeof audiencePresentation>, artwork: Map<number, Artwork>) {
   const pdf = await PDFDocument.create(), W = 960, H = 540;
+  pdf.setTitle(publicModel.employerName ? `${publicModel.employerName} — ${publicModel.title}` : `Draft — ${publicModel.title}`);
   const regular = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold), italic = await pdf.embedFont(StandardFonts.HelveticaOblique);
   const ink = rgb(23 / 255, 63 / 255, 53 / 255), muted = rgb(84 / 255, 112 / 255, 103 / 255), paper = rgb(246 / 255, 244 / 255, 237 / 255), white = rgb(1, 1, 1);
-  const line = rgb(217 / 255, 222 / 255, 212 / 255), coral = rgb(216 / 255, 120 / 255, 98 / 255), accent = rgb(201 / 255, 220 / 255, 171 / 255);
+  const line = rgb(217 / 255, 222 / 255, 212 / 255), accent = rgb(201 / 255, 220 / 255, 171 / 255);
   for (let index = 0; index < publicModel.slides.length; index++) {
-    const item = publicModel.slides[index], page = pdf.addPage([W, H]), dark = item.layout === "hero" || item.artwork.contrast === "dark";
-    const bg = dark ? ink : item.layout === "exercise" ? rgb(232 / 255, 240 / 255, 239 / 255) : item.layout === "summary" ? rgb(240 / 255, 245 / 255, 233 / 255) : paper;
+    const item = publicModel.slides[index], page = pdf.addPage([W, H]);
+    const palette = slidePalette(item as CanonicalSlide), dark = palette.dark;
+    const bg = item.layout === "exercise" ? rgb(36 / 255, 78 / 255, 67 / 255) : item.layout === "summary" ? rgb(29 / 255, 75 / 255, 64 / 255) : item.layout === "divider" && !dark ? rgb(218 / 255, 229 / 255, 212 / 255) : dark ? ink : paper;
     page.drawRectangle({ x: 0, y: 0, width: W, height: H, color: bg });
     const bytes = artwork.get(index), hasPanelArt = !!bytes && item.artwork.placement === "panel", hasBackgroundArt = !!bytes && item.artwork.placement === "background";
     if (bytes) {
-      const image = await embedPdfArtwork(pdf, bytes), panel = PRESENTATION_GEOMETRY.artworkPanel;
+      const panel = PRESENTATION_GEOMETRY.artworkPanel;
       const box = item.artwork.placement === "background" ? { x: 0, y: 0, width: W, height: H } : { x: panel.x * 72, y: H - (panel.y + panel.height) * 72, width: panel.width * 72, height: panel.height * 72 };
-      const scale = Math.min(box.width / image.width, box.height / image.height), width = image.width * scale, height = image.height * scale;
-      page.drawImage(image, { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height });
+      // Match the browser renderer's object-fit: cover instead of shrinking the
+      // artwork into a small centred thumbnail. Use the same crop in both exports.
+      const cropped = await sharp(Buffer.from(bytes), { limitInputPixels: 30_000_000 }).resize({ width: Math.round(box.width * 2), height: Math.round(box.height * 2), fit: "cover", position: "centre" }).png().toBuffer();
+      const image = await pdf.embedPng(cropped);
+      page.drawImage(image, { x: box.x, y: box.y, width: box.width, height: box.height });
       if (hasBackgroundArt) {
         const base = dark ? ink : item.layout === "exercise" ? rgb(232 / 255, 240 / 255, 239 / 255) : item.layout === "summary" ? rgb(240 / 255, 245 / 255, 233 / 255) : paper;
         const strips = [{ x: 0, w: 539, opacity: .97 }, { x: 539, w: 115, opacity: .92 }, { x: 654, w: 90, opacity: .78 }, { x: 744, w: 97, opacity: .58 }, { x: 841, w: 119, opacity: .16 }];
         for (const strip of strips) page.drawRectangle({ x: strip.x, y: 0, width: strip.w, height: H, color: base, opacity: strip.opacity });
       }
     }
-    const body = dark ? white : ink, contentX = 55, contentWidth = hasPanelArt || hasBackgroundArt ? 530 : 850;
+    const body = dark ? white : ink, contentX = 52, contentWidth = hasPanelArt || hasBackgroundArt ? 450 : 850;
     const promptTop = item.layout === "summary" ? 458 : 432, footerTop = 513;
-    drawFittedText(page, "ROOT HEALTH LEARNING", regular, 55, 26, 550, 16, 9, 9, dark ? accent : muted, { leading: 1.1, context: `Slide ${index + 1} brand line` });
+    const shortEmployer = publicModel.employerName.length > 72 ? `${publicModel.employerName.slice(0, 69).trimEnd()}…` : publicModel.employerName;
+    const brand = shortEmployer ? `ROOT HEALTH LEARNING  ·  ${shortEmployer}` : "ROOT HEALTH LEARNING  ·  DRAFT — ORGANISATION UNCONFIRMED";
+    drawFittedText(page, brand, regular, 52, 26, 550, 16, 9, 8, dark ? accent : muted, { leading: 1.1, context: `Slide ${index + 1} brand line` });
     const title = fitPdfText(item.audience.title || publicModel.title, bold, contentWidth, 76, 31, 22, 1.13, `Slide ${index + 1} title`);
     drawFittedText(page, item.audience.title || publicModel.title, bold, contentX, 61, contentWidth, 76, 31, 22, body, { leading: 1.13, context: `Slide ${index + 1} title` });
     let contentTop = 61 + title.height + 7;
@@ -256,9 +275,9 @@ export async function buildCanonicalPdf(publicModel: ReturnType<typeof audienceP
       const exerciseText = item.audience.prompt || statements[0] || "Discuss one practical response.";
       const remaining = item.audience.prompt ? statements : statements.slice(1);
       const fit = fitExerciseLayout(exerciseText, remaining, regular, contentWidth, contentAvailable, bold);
-      drawTopRectangle(page, contentX, contentTop, contentWidth, fit.promptHeight, white, coral);
-      drawFittedText(page, exerciseText, bold, contentX + 18, contentTop + 13, contentWidth - 36, fit.promptHeight - 24, fit.promptSize, fit.promptSize, ink, { leading: 1.2, context: `Slide ${index + 1} exercise prompt` });
-      if (remaining.length) drawItems(page, remaining, regular, contentX + 4, contentTop + fit.promptHeight + fit.listTopGap, contentWidth - 8, contentAvailable - fit.promptHeight - fit.listTopGap, ink, { card: false, background: bg, border: line, preferredSize: fit.listSize, minimumSize: fit.listSize, gap: fit.listGap, prefix: true });
+      drawTopRectangle(page, contentX, contentTop + 5, 4, fit.promptHeight - 10, accent);
+      drawFittedText(page, exerciseText, bold, contentX + 17, contentTop + 8, contentWidth - 22, fit.promptHeight - 16, fit.promptSize, fit.promptSize, body, { leading: 1.2, context: `Slide ${index + 1} exercise prompt` });
+      if (remaining.length) drawItems(page, remaining.map((text, step) => `${step + 1}.  ${text}`), regular, contentX + 4, contentTop + fit.promptHeight + fit.listTopGap, contentWidth - 8, contentAvailable - fit.promptHeight - fit.listTopGap, body, { card: false, background: bg, border: line, preferredSize: fit.listSize, minimumSize: fit.listSize, gap: fit.listGap, prefix: false });
     } else if (item.layout === "evidence") {
       const left = statements.slice(0, Math.ceil(statements.length / 2)), right = statements.slice(Math.ceil(statements.length / 2));
       const colGap = 24, colWidth = (contentWidth - colGap) / 2;

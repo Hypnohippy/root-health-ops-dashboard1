@@ -51,7 +51,7 @@ function filenameSlug(value: string) {
 
 export async function buildCanonicalHandoverPackage(model: CanonicalPresentation, artwork: Map<number, Uint8Array>) {
   const handover = buildConsultantHandover(model);
-  const slug = filenameSlug(model.title);
+  const slug = filenameSlug(handover.presentationTitle);
   const [pptx, audiencePdf, consultantGuide] = await Promise.all([
     buildCanonicalPptx(model, artwork),
     buildCanonicalPdf(audiencePresentation(model), artwork),

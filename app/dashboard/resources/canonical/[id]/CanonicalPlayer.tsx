@@ -116,7 +116,7 @@ export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo 
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   }, [resourceId, view, total, index, publish]);
 
-  async function download(kind: "pptx" | "pdf" | "package") {
+  async function download(kind: "pptx" | "pdf" | "package" | "employer-proposal") {
     if (!model || fictionalDemo || !isCanonicalModel(model)) return;
     setExporting(kind); setError("");
     try {
@@ -129,7 +129,10 @@ export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo 
       }
       const blob = await response.blob();
       const href = URL.createObjectURL(blob); const link = document.createElement("a");
-      link.href = href; link.download = `${model.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "root-health-presentation"}.${kind === "package" ? "zip" : kind}`;
+      const sourceBrief = model.source.brief;
+      const companyTitle = sourceBrief.employerName ? `${sourceBrief.employerName}-${sourceBrief.interventionName || model.title}` : `draft-${sourceBrief.interventionName || model.title}`;
+      const stem = (kind === "employer-proposal" ? sourceBrief.employerName ? `${sourceBrief.employerName}-workplace-wellbeing-proposal` : "draft-workplace-wellbeing-proposal" : companyTitle).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "root-health-presentation";
+      link.href = href; link.download = `${stem}.${kind === "package" ? "zip" : kind === "employer-proposal" ? "pdf" : kind}`;
       document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(href);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Export could not be created."); }
     finally { setExporting(""); }
@@ -168,6 +171,7 @@ export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo 
         <button type="button" onClick={openAudience}>Open audience screen</button>
         <button type="button" onClick={() => publishArtwork(!sync.showArtwork)} aria-pressed={sync.showArtwork}>{sync.showArtwork ? "Artwork on" : "Artwork off"}</button>
         {!fictionalDemo && <>
+          <button type="button" onClick={() => download("employer-proposal")} disabled={!!exporting}>{exporting === "employer-proposal" ? "Building employer proposal…" : "Download employer proposal"}</button>
           <button type="button" onClick={() => download("pptx")} disabled={!!exporting}>{exporting === "pptx" ? "Building PowerPoint…" : "Export editable PowerPoint"}</button>
           <button type="button" onClick={() => download("pdf")} disabled={!!exporting}>{exporting === "pdf" ? "Building PDF…" : "Export audience PDF"}</button>
           <button type="button" onClick={() => download("package")} disabled={!!exporting}>{exporting === "package" ? "Building consultant package…" : "Download consultant handover (.zip)"}</button>
@@ -185,7 +189,7 @@ export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo 
     <div className="rp-body">
       <section className="rp-stage" aria-label={view === "presenter" ? "Current audience slide" : "Audience slideshow"}>
         {displaySlides.map((slideIndex) => {
-          const slideProps = rootCalmSlideProps(displayed.slides[slideIndex]);
+          const slideProps = rootCalmSlideProps(displayed.slides[slideIndex], publicModel?.employerName || "");
           return <SolutionSlide key={slideIndex} {...slideProps} showArtwork={sync.showArtwork} index={slideIndex} total={total} />;
         })}
       </section>
