@@ -16,6 +16,7 @@
 .rp-view-audience .rp-stage{align-items:center}
 .rp-view-audience .root-slide-shell{width:min(100vw,177.7778vh)}
 .rp-view-audience .root-canvas{border-radius:0}
+.rp-demo-label{position:fixed;z-index:100002;top:10px;left:10px;padding:6px 10px;border:1px solid rgba(23,63,53,.22);border-radius:999px;background:rgba(255,255,255,.92);color:#173f35;font-size:10px;font-weight:800;letter-spacing:.08em;box-shadow:0 2px 10px rgba(0,0,0,.12)}
 @media print{@page{size:13.333in 7.5in;margin:0}.rp-print-all{padding:0;background:#fff}.rp-print-all .rp-body,.rp-print-all .rp-stage{display:block}.rp-print-all .root-slide-shell{width:13.333in;margin:0;break-after:page;page-break-after:always}.rp-print-all .root-slide-shell:last-child{break-after:auto;page-break-after:auto}.rp-print-all .root-canvas{border-radius:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}}
 .rp-art-side{position:absolute;z-index:1;right:6.1%;top:27%;bottom:13%;width:27%;margin:0;overflow:hidden;border-radius:14px;background:#e6eeea}.rp-artwork-panel .rp-cards,.rp-artwork-panel .rp-evidence-grid,.rp-artwork-panel .rp-exercise,.rp-artwork-panel .rp-bullet,.rp-artwork-panel .rp-purpose,.rp-artwork-panel h1{max-width:62%}
 .rp-art-side{top:25%;bottom:20%;width:27%}

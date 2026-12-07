@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { tenantFetch } from "@/lib/tenantFetch";
-import { adaptOpsResource, audiencePresentation, type CanonicalPresentation } from "@/lib/presentationCanonical/model";
+import { adaptOpsResource, audiencePresentation, type AudiencePresentation, type AudienceViewPresentation, type CanonicalPresentation } from "@/lib/presentationCanonical/model";
 import { parsePresenterGuidance } from "@/lib/presentationCanonical/teachingGuidance";
 import { professionalGuidanceSections, rootCalmSlideProps } from "@/lib/presentationCanonical/rootCalmAdapter";
 import SolutionSlide from "../../SolutionSlide";
@@ -11,6 +11,7 @@ import ExternalDeliveryAction from "../../ExternalDeliveryAction";
 import "./canonical-player.css";
 
 type View = "presenter" | "audience";
+type PlayerModel = CanonicalPresentation | AudiencePresentation | AudienceViewPresentation;
 type Sync = { slideIndex: number; theme: string; showArtwork: boolean; updatedAt: number };
 const syncKey = (id: string) => `root-health-presentation-sync:${id}`;
 const channelName = (id: string) => `presentation:${id}`;
@@ -21,13 +22,17 @@ function readSync(id: string): Sync {
   return { slideIndex: 0, theme: "calm", showArtwork: true, updatedAt: Date.now() };
 }
 
-export default function CanonicalPlayer({ initialView }: { initialView: View }) {
+function isCanonicalModel(model: PlayerModel): model is CanonicalPresentation {
+  return "source" in model && "delivery" in model;
+}
+
+export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo = false }: { initialView: View; demoModel?: PlayerModel; fictionalDemo?: boolean }) {
   const params = useParams();
   const searchParams = useSearchParams();
   const resourceId = String((params as Record<string, unknown>)?.id || "").trim();
   const organisationId = String(searchParams.get("organisationId") || "").trim();
   const [view] = useState<View>(initialView);
-  const [model, setModel] = useState<CanonicalPresentation | null>(null);
+  const [model, setModel] = useState<PlayerModel | null>(demoModel || null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sync, setSync] = useState<Sync>({ slideIndex: 0, theme: "calm", showArtwork: true, updatedAt: Date.now() });
@@ -38,6 +43,12 @@ export default function CanonicalPlayer({ initialView }: { initialView: View }) 
   useEffect(() => {
     let active = true;
     async function load() {
+      if (fictionalDemo) {
+        if (!demoModel) setError("The fictional demonstration fixture is unavailable.");
+        else { setModel(demoModel); setSync(readSync(resourceId)); }
+        setLoading(false);
+        return;
+      }
       if (!resourceId) { setError("Presentation reference is missing."); setLoading(false); return; }
       setLoading(true); setError("");
       try {
@@ -53,9 +64,10 @@ export default function CanonicalPlayer({ initialView }: { initialView: View }) 
     }
     void load();
     return () => { active = false; };
-  }, [resourceId, view, organisationId]);
+  }, [resourceId, view, organisationId, fictionalDemo, demoModel]);
 
-  const publicModel = useMemo(() => model ? audiencePresentation(model) : null, [model]);
+  const canonicalModel = model && isCanonicalModel(model) ? model : null;
+  const publicModel = useMemo(() => model ? (isCanonicalModel(model) ? audiencePresentation(model) : model) : null, [model]);
   const total = model?.slides.length || 0;
   const index = safeIndex(sync.slideIndex, Math.max(0, total - 1));
   const displayed = view === "audience" ? publicModel : model;
@@ -104,7 +116,7 @@ export default function CanonicalPlayer({ initialView }: { initialView: View }) 
   }, [resourceId, view, total, index, publish]);
 
   async function download(kind: "pptx" | "pdf" | "package") {
-    if (!model) return;
+    if (!model || fictionalDemo || !isCanonicalModel(model)) return;
     setExporting(kind); setError("");
     try {
       const query = new URLSearchParams({ format: kind });
@@ -131,8 +143,10 @@ export default function CanonicalPlayer({ initialView }: { initialView: View }) 
   if (loading) return <main className="rp-loading">Loading presentation…</main>;
   if (error && !model) return <main className="rp-loading"><div role="alert">{error}</div></main>;
   if (!model || !displayed) return <main className="rp-loading">No presentation content was found.</main>;
+  if (view === "presenter" && !canonicalModel) return <main className="rp-loading">Private presenter guidance is unavailable.</main>;
 
   return <main className={`rp-shell rp-view-${view}${printAll ? " rp-print-all" : ""}`}>
+    {fictionalDemo && <div className="rp-demo-label" role="note">FICTIONAL DEMONSTRATION · READ ONLY</div>}
     <div className="rp-controls" aria-label="Canonical presentation controls">
       <div><strong>{model.title}</strong><span>{view === "presenter" ? "Private presenter view" : "Audience view"}</span></div>
       {view === "presenter" ? <div className="rp-control-actions">
@@ -141,12 +155,14 @@ export default function CanonicalPlayer({ initialView }: { initialView: View }) 
         <button type="button" onClick={() => publish(index + 1)} disabled={index >= total - 1}>Next</button>
         <button type="button" onClick={openAudience}>Open audience screen</button>
         <button type="button" onClick={() => publishArtwork(!sync.showArtwork)} aria-pressed={sync.showArtwork}>{sync.showArtwork ? "Artwork on" : "Artwork off"}</button>
-        <button type="button" onClick={() => download("pptx")} disabled={!!exporting}>{exporting === "pptx" ? "Building PowerPoint…" : "Export editable PowerPoint"}</button>
-        <button type="button" onClick={() => download("pdf")} disabled={!!exporting}>{exporting === "pdf" ? "Building PDF…" : "Export audience PDF"}</button>
-        <button type="button" onClick={() => download("package")} disabled={!!exporting}>{exporting === "package" ? "Building consultant package…" : "Download consultant handover (.zip)"}</button>
+        {!fictionalDemo && <>
+          <button type="button" onClick={() => download("pptx")} disabled={!!exporting}>{exporting === "pptx" ? "Building PowerPoint…" : "Export editable PowerPoint"}</button>
+          <button type="button" onClick={() => download("pdf")} disabled={!!exporting}>{exporting === "pdf" ? "Building PDF…" : "Export audience PDF"}</button>
+          <button type="button" onClick={() => download("package")} disabled={!!exporting}>{exporting === "package" ? "Building consultant package…" : "Download consultant handover (.zip)"}</button>
+        </>}
       </div> : <span className="rp-controlled-label">Presenter-controlled</span>}
     </div>
-    {view === "presenter" && !printAll && <div className="mx-auto w-full max-w-6xl px-3 pt-3"><ExternalDeliveryAction resourceId={resourceId} /></div>}
+    {view === "presenter" && !printAll && !fictionalDemo && <div className="mx-auto w-full max-w-6xl px-3 pt-3"><ExternalDeliveryAction resourceId={resourceId} /></div>}
     {error && <p className="rp-error" role="status">{error}</p>}
     <div className="rp-body">
       <section className="rp-stage" aria-label={view === "presenter" ? "Current audience slide" : "Audience slideshow"}>
@@ -156,26 +172,26 @@ export default function CanonicalPlayer({ initialView }: { initialView: View }) 
         })}
         {!printAll && view === "audience" && <p className="rp-audience-footer">Shared by Root Health Learning</p>}
       </section>
-      {view === "presenter" && !printAll && <aside className="rp-private-notes" aria-label="Private presenter guidance">
+      {view === "presenter" && !printAll && canonicalModel && <aside className="rp-private-notes" aria-label="Private presenter guidance">
         <p className="rp-private-label">PRIVATE PRESENTER GUIDANCE</p>
-        <h2>Slide {index + 1} · {model.slides[index]?.presenter.objective || "Teaching notes"}</h2>
+        <h2>Slide {index + 1} · {canonicalModel.slides[index]?.presenter.objective || "Teaching notes"}</h2>
         <div className="rp-guidance-modes" role="group" aria-label="Presenter guidance level">
           <button type="button" aria-pressed={presenterMode === "novice"} onClick={() => setPresenterMode("novice")}>Novice</button>
           <button type="button" aria-pressed={presenterMode === "professional"} onClick={() => setPresenterMode("professional")}>Professional</button>
         </div>
         <div className="rp-guidance-scroll" aria-label="Scrollable slide teaching guidance" tabIndex={0}>
-          {presenterMode === "professional" && professionalGuidanceSections(model.slides[index]) ? professionalGuidanceSections(model.slides[index])!.map(section => (
+          {presenterMode === "professional" && professionalGuidanceSections(canonicalModel.slides[index]) ? professionalGuidanceSections(canonicalModel.slides[index])!.map(section => (
             <section className="rp-guidance-section" key={section.title}><h3>{section.title}</h3><div>{section.body}</div></section>
           )) : <>
-            {presenterMode === "professional" && <p className="rp-legacy-note">No structured professional cue set is saved for this slide; showing the full existing guidance.</p>}
-            {parsePresenterGuidance(model.slides[index]?.presenter.notes || "").map(section => (
+            {presenterMode === "professional" && <p className="rp-legacy-note">No separate professional cue set is recorded for this saved presentation; showing the full guidance.</p>}
+            {parsePresenterGuidance(canonicalModel.slides[index]?.presenter.notes || "").map(section => (
               <section className="rp-guidance-section" key={section.title}><h3>{section.title}</h3><div>{section.content || "No guidance recorded."}</div></section>
             ))}
-            {!model.slides[index]?.presenter.notes && <p>No presenter notes were recorded on this slide.</p>}
+            {!canonicalModel.slides[index]?.presenter.notes && <p>No presenter notes were recorded on this slide.</p>}
           </>}
         </div>
-        {model.source.brief.status === "legacy-partial" && <p className="rp-legacy-note">This saved presentation predates structured brief capture; no original Creator brief was inferred.</p>}
-        <a href={`/dashboard/resources?resourceId=${encodeURIComponent(resourceId)}`}>Edit content in Resources</a>
+        {canonicalModel.source.brief.status === "legacy-partial" && <p className="rp-legacy-note">This saved presentation predates structured brief capture; no original Creator brief was inferred.</p>}
+        {!fictionalDemo && <a href={`/dashboard/resources?resourceId=${encodeURIComponent(resourceId)}`}>Edit content in Resources</a>}
       </aside>}
     </div>
     <button className="rp-print-trigger" type="button" onClick={() => { setPrintAll(true); setTimeout(() => { window.print(); setPrintAll(false); }, 60); }}>Print all slides</button>

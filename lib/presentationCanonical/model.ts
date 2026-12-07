@@ -245,3 +245,6 @@ export function audiencePresentation(input: CanonicalPresentation) {
     slides: input.slides.map(slide => ({ id: slide.id, layout: slide.layout, audience: slide.audience, artwork: slide.artwork })),
   };
 }
+
+export type AudiencePresentation = ReturnType<typeof audiencePresentation>;
+export type AudienceViewPresentation = Pick<AudiencePresentation, "title" | "slides">;
