@@ -56,7 +56,15 @@ test("audience fixture is server-projected and contains no brief or presenter gu
 test("fictional route is read-only, bypasses tenant fetches, and hides consultant invite/export mutations", () => {
   const player = fs.readFileSync("app/dashboard/resources/canonical/[id]/CanonicalPlayer.tsx", "utf8");
   const route = fs.readFileSync("app/dashboard/resources/canonical/[id]/page.tsx", "utf8");
+  const previewRoute = fs.readFileSync("app/demo/harbourlight/page.tsx", "utf8");
+  const proxy = fs.readFileSync("proxy.ts", "utf8");
   assert.match(route, /route\.id === HARBOURLIGHT_DEMO_RESOURCE_ID/);
+  assert.match(previewRoute, /harbourlightDemoModel\(view\)/);
+  assert.match(previewRoute, /resourceIdOverride=\{HARBOURLIGHT_DEMO_RESOURCE_ID\}/);
+  assert.match(previewRoute, /audienceHref="\/demo\/harbourlight\?view=audience"/);
+  assert.match(proxy, /demo\/harbourlight/);
+  assert.match(player, /resourceIdOverride/);
+  assert.match(player, /audienceHref \|\| `\/dashboard\/resources\/canonical/);
   assert.match(player, /if \(fictionalDemo\)/);
   assert.match(player, /if \(!model \|\| fictionalDemo \|\| !isCanonicalModel\(model\)\) return/);
   assert.match(player, /!fictionalDemo && <div className="mx-auto[^\n]+ExternalDeliveryAction/);

@@ -26,10 +26,10 @@ function isCanonicalModel(model: PlayerModel): model is CanonicalPresentation {
   return "source" in model && "delivery" in model;
 }
 
-export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo = false }: { initialView: View; demoModel?: PlayerModel; fictionalDemo?: boolean }) {
+export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo = false, resourceIdOverride, audienceHref }: { initialView: View; demoModel?: PlayerModel; fictionalDemo?: boolean; resourceIdOverride?: string; audienceHref?: string }) {
   const params = useParams();
   const searchParams = useSearchParams();
-  const resourceId = String((params as Record<string, unknown>)?.id || "").trim();
+  const resourceId = String(resourceIdOverride || (params as Record<string, unknown>)?.id || "").trim();
   const organisationId = String(searchParams.get("organisationId") || "").trim();
   const [view] = useState<View>(initialView);
   const [model, setModel] = useState<PlayerModel | null>(demoModel || null);
@@ -137,7 +137,7 @@ export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo 
   function openAudience() {
     const query = new URLSearchParams({ view: "audience" });
     if (organisationId) query.set("organisationId", organisationId);
-    window.open(`/dashboard/resources/canonical/${encodeURIComponent(resourceId)}?${query.toString()}`, "_blank", "noopener,noreferrer");
+    window.open(audienceHref || `/dashboard/resources/canonical/${encodeURIComponent(resourceId)}?${query.toString()}`, "_blank", "noopener,noreferrer");
   }
 
   if (loading) return <main className="rp-loading">Loading presentation…</main>;
