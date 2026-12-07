@@ -209,18 +209,22 @@ export function fitExerciseLayout(prompt: string, statements: string[], font: PD
   throw new Error("Audience exercise content exceeds the available PDF layout height at the minimum readable size.");
 }
 
+function embedPdfArtwork(pdf: PDFDocument, bytes: Artwork) {
+  return bytes[0] === 0xff && bytes[1] === 0xd8 ? pdf.embedJpg(bytes) : pdf.embedPng(bytes);
+}
+
 export async function buildCanonicalPdf(publicModel: ReturnType<typeof audiencePresentation>, artwork: Map<number, Artwork>) {
   const pdf = await PDFDocument.create(), W = 960, H = 540;
   const regular = await pdf.embedFont(StandardFonts.Helvetica), bold = await pdf.embedFont(StandardFonts.HelveticaBold), italic = await pdf.embedFont(StandardFonts.HelveticaOblique);
   const ink = rgb(23 / 255, 63 / 255, 53 / 255), muted = rgb(84 / 255, 112 / 255, 103 / 255), paper = rgb(246 / 255, 244 / 255, 237 / 255), white = rgb(1, 1, 1);
   const line = rgb(217 / 255, 222 / 255, 212 / 255), coral = rgb(216 / 255, 120 / 255, 98 / 255), accent = rgb(201 / 255, 220 / 255, 171 / 255);
   for (let index = 0; index < publicModel.slides.length; index++) {
-    const item = publicModel.slides[index], page = pdf.addPage([W, H]), dark = item.layout === "hero";
+    const item = publicModel.slides[index], page = pdf.addPage([W, H]), dark = item.layout === "hero" || item.artwork.contrast === "dark";
     const bg = dark ? ink : item.layout === "exercise" ? rgb(232 / 255, 240 / 255, 239 / 255) : item.layout === "summary" ? rgb(240 / 255, 245 / 255, 233 / 255) : paper;
     page.drawRectangle({ x: 0, y: 0, width: W, height: H, color: bg });
     const bytes = artwork.get(index), hasPanelArt = !!bytes && item.artwork.placement === "panel", hasBackgroundArt = !!bytes && item.artwork.placement === "background";
     if (bytes) {
-      const image = await pdf.embedPng(bytes), panel = PRESENTATION_GEOMETRY.artworkPanel;
+      const image = await embedPdfArtwork(pdf, bytes), panel = PRESENTATION_GEOMETRY.artworkPanel;
       const box = item.artwork.placement === "background" ? { x: 0, y: 0, width: W, height: H } : { x: panel.x * 72, y: H - (panel.y + panel.height) * 72, width: panel.width * 72, height: panel.height * 72 };
       const scale = Math.min(box.width / image.width, box.height / image.height), width = image.width * scale, height = image.height * scale;
       page.drawImage(image, { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height });
@@ -258,10 +262,11 @@ export async function buildCanonicalPdf(publicModel: ReturnType<typeof audienceP
     } else if (item.layout === "evidence") {
       const left = statements.slice(0, Math.ceil(statements.length / 2)), right = statements.slice(Math.ceil(statements.length / 2));
       const colGap = 24, colWidth = (contentWidth - colGap) / 2;
-      drawFittedText(page, "What is known", bold, contentX, contentTop, colWidth, 26, 15, 13, body, { leading: 1.15, context: `Slide ${index + 1} evidence heading` });
-      drawFittedText(page, "What to learn next", bold, contentX + colWidth + colGap, contentTop, colWidth, 26, 15, 13, body, { leading: 1.15, context: `Slide ${index + 1} evidence heading` });
-      drawItems(page, left, regular, contentX, contentTop + 34, colWidth, contentAvailable - 34, ink, { card: false, background: bg, border: line, preferredSize: 14.5, minimumSize: 12, gap: 10, prefix: true });
-      drawItems(page, right, regular, contentX + colWidth + colGap, contentTop + 34, colWidth, contentAvailable - 34, ink, { card: false, background: bg, border: line, preferredSize: 14.5, minimumSize: 12, gap: 10, prefix: true });
+      const headings = item.audience.columnHeadings ?? ["What is known", "What to learn next"];
+      drawFittedText(page, headings[0], bold, contentX, contentTop, colWidth, 26, 15, 13, dark ? accent : body, { leading: 1.15, context: `Slide ${index + 1} evidence heading` });
+      drawFittedText(page, headings[1], bold, contentX + colWidth + colGap, contentTop, colWidth, 26, 15, 13, dark ? accent : body, { leading: 1.15, context: `Slide ${index + 1} evidence heading` });
+      drawItems(page, left, regular, contentX, contentTop + 34, colWidth, contentAvailable - 34, body, { card: false, background: bg, border: line, preferredSize: 14.5, minimumSize: 12, gap: 10, prefix: true });
+      drawItems(page, right, regular, contentX + colWidth + colGap, contentTop + 34, colWidth, contentAvailable - 34, body, { card: false, background: bg, border: line, preferredSize: 14.5, minimumSize: 12, gap: 10, prefix: true });
     } else {
       const card = item.layout === "framework" || item.layout === "summary";
       drawItems(page, statements, regular, contentX, contentTop, contentWidth, contentAvailable, body, { card, background: dark ? rgb(44 / 255, 121 / 255, 109 / 255) : white, border: line, preferredSize: card ? 16 : 17, minimumSize: 12.5, gap: card ? 9 : 7, prefix: !card });
@@ -271,7 +276,7 @@ export async function buildCanonicalPdf(publicModel: ReturnType<typeof audienceP
       drawTopRectangle(page, x, promptTop, width, height, dark ? ink : white, line);
       drawFittedText(page, item.audience.prompt, italic, x + 13, promptTop + 8, width - 26, height - 16, 13.5, 10.5, dark ? white : ink, { leading: 1.18, context: `Slide ${index + 1} audience prompt` });
     }
-    drawFittedText(page, `${String(index + 1).padStart(2, "0")} / ${String(publicModel.slides.length).padStart(2, "0")}`, regular, 840, footerTop, 65, 14, 9, 9, muted, { align: "right", leading: 1.1, context: `Slide ${index + 1} footer` });
+    drawFittedText(page, `${String(index + 1).padStart(2, "0")} / ${String(publicModel.slides.length).padStart(2, "0")}`, regular, 840, footerTop, 65, 14, 9, 9, dark ? accent : muted, { align: "right", leading: 1.1, context: `Slide ${index + 1} footer` });
   }
   return Buffer.from(await pdf.save());
 }

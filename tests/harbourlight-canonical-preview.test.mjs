@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
+const { PDFDocument, PDFDict, PDFName } = require("pdf-lib");
 function loadTs(file, cache = new Map(), mocks = {}) {
   const absolute = path.resolve(file);
   if (cache.has(absolute)) return cache.get(absolute).exports;
@@ -21,6 +22,7 @@ const demo = loadTs("lib/presentationCanonical/harbourlightDemo.ts", new Map(), 
 const revision = loadTs("lib/presentationCanonical/harbourlightAcceptanceRevision.ts", new Map(), { "server-only": {} });
 const guidance = loadTs("lib/presentationCanonical/teachingGuidance.ts");
 const calm = loadTs("lib/presentationCanonical/rootCalmAdapter.ts", new Map(), { "@/lib/creativeDirection": { ROOT_PRESET: {}, rootCreative: () => ({}), creativeDirection: () => null } });
+const harbourlightPdf = loadTs("lib/presentationCanonical/harbourlightAudiencePdf.server.ts", new Map(), { "server-only": {} });
 
 test("fictional Harbourlight uses the existing eight saved slides and local copies of their approved artwork", () => {
   const model = demo.harbourlightDemoModel("presenter");
@@ -137,4 +139,43 @@ test("Root Calm default uses prominent artwork, dark-green presentation canvases
   assert.match(css, /\.root-contrast-dark\.root-evidence \.root-canvas\{background:var\(--root-ink\)/);
   assert.match(css, /\.root-contrast-dark\.root-divider \.root-canvas\{background:var\(--root-ink\)/);
   assert.match(css, /\.root-contrast-dark \.root-evidence-columns h3[\s\S]*?color:var\(--root-accent\)/);
+});
+
+test("Harbourlight audience PDF contains eight 16:9 pages with embedded slide artwork and no private projection", async () => {
+  const bytes = await harbourlightPdf.buildHarbourlightRevision2AudiencePdf();
+  assert.ok(bytes.byteLength < 10_000_000, "the download compresses artwork without changing the source assets");
+  const pdf = await PDFDocument.load(bytes);
+  assert.equal(pdf.getPageCount(), 8);
+  for (const [index, page] of pdf.getPages().entries()) {
+    const { width, height } = page.getSize();
+    assert.equal(width, 960, `page ${index + 1} width`);
+    assert.equal(height, 540, `page ${index + 1} height`);
+    const resources = page.node.Resources();
+    const images = resources?.lookup(PDFName.of("XObject"), PDFDict);
+    assert.ok(images && images.keys().length > 0, `page ${index + 1} embeds its artwork`);
+  }
+  const audience = revision.harbourlightAcceptanceRevisionModel("audience");
+  assert.doesNotMatch(JSON.stringify(audience), /speaker_notes|Teaching script|Background knowledge|Presenter safeguards|consultant briefing/i);
+  const exporter = fs.readFileSync("lib/presentationCanonical/exporters.server.ts", "utf8");
+  assert.match(exporter, /item\.layout === "hero" \|\| item\.artwork\.contrast === "dark"/, "PDF follows each slide's approved Root Calm contrast mode");
+  assert.match(exporter, /const headings = item\.audience\.columnHeadings \?\?/, "PDF preserves authored evidence headings");
+});
+
+test("audience view offers full-screen and safe PDF actions and no longer exposes unreliable browser printing", () => {
+  const player = fs.readFileSync("app/dashboard/resources/canonical/[id]/CanonicalPlayer.tsx", "utf8");
+  const styles = fs.readFileSync("app/dashboard/resources/canonical/[id]/canonical-player.css", "utf8");
+  const page = fs.readFileSync("app/demo/harbourlight/page.tsx", "utf8");
+  const route = fs.readFileSync("app/api/demo/harbourlight/pdf/route.ts", "utf8");
+  assert.match(player, /Present full screen/);
+  assert.match(player, /requestFullscreen\(\)/);
+  assert.match(player, /Download audience PDF/);
+  assert.match(player, /share only this Audience window/);
+  assert.doesNotMatch(player, /Print all slides|window\.print\(\)|setPrintAll/);
+  assert.match(styles, /\.rp-view-audience:fullscreen \.rp-controls[\s\S]*?display:none/);
+  assert.match(styles, /\.rp-view-audience:fullscreen \.rp-stage \.root-slide-shell\{width:min\(100vw,177\.7778vh\)/);
+  assert.match(styles, /minmax\(400px,1fr\)/, "presenter guidance gets a readable desktop column");
+  assert.match(page, /audiencePdfHref=\{revision \? "\/api\/demo\/harbourlight\/pdf\?revision=2" : undefined\}/);
+  assert.match(route, /audiencePresentation|buildHarbourlightRevision2AudiencePdf/);
+  assert.match(route, /application\/pdf/);
+  assert.match(route, /revision.*2/);
 });

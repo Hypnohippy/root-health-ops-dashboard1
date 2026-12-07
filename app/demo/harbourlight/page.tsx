@@ -16,5 +16,6 @@ export default async function HarbourlightPreviewPage({ searchParams }: { search
     fictionalDemo
     resourceIdOverride={revision ? HARBOURLIGHT_REVISION_2_ID : HARBOURLIGHT_DEMO_RESOURCE_ID}
     audienceHref={revision ? "/demo/harbourlight?revision=2&view=audience" : "/demo/harbourlight?view=audience"}
+    audiencePdfHref={revision ? "/api/demo/harbourlight/pdf?revision=2" : undefined}
   />;
 }

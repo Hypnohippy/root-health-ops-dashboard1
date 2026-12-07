@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { tenantFetch } from "@/lib/tenantFetch";
 import { adaptOpsResource, audiencePresentation, type AudiencePresentation, type AudienceViewPresentation, type CanonicalPresentation } from "@/lib/presentationCanonical/model";
@@ -26,7 +26,7 @@ function isCanonicalModel(model: PlayerModel): model is CanonicalPresentation {
   return "source" in model && "delivery" in model;
 }
 
-export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo = false, resourceIdOverride, audienceHref }: { initialView: View; demoModel?: PlayerModel; fictionalDemo?: boolean; resourceIdOverride?: string; audienceHref?: string }) {
+export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo = false, resourceIdOverride, audienceHref, audiencePdfHref }: { initialView: View; demoModel?: PlayerModel; fictionalDemo?: boolean; resourceIdOverride?: string; audienceHref?: string; audiencePdfHref?: string }) {
   const params = useParams();
   const searchParams = useSearchParams();
   const resourceId = String(resourceIdOverride || (params as Record<string, unknown>)?.id || "").trim();
@@ -38,7 +38,8 @@ export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo 
   const [sync, setSync] = useState<Sync>({ slideIndex: 0, theme: "calm", showArtwork: true, updatedAt: Date.now() });
   const [exporting, setExporting] = useState("");
   const [presenterMode, setPresenterMode] = useState<"novice" | "professional">("novice");
-  const [printAll, setPrintAll] = useState(false);
+  const shellRef = useRef<HTMLElement | null>(null);
+  const [fullscreenError, setFullscreenError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -71,7 +72,7 @@ export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo 
   const total = model?.slides.length || 0;
   const index = safeIndex(sync.slideIndex, Math.max(0, total - 1));
   const displayed = view === "audience" ? publicModel : model;
-  const displaySlides = printAll && publicModel ? publicModel.slides.map((_, i) => i) : [index];
+  const displaySlides = [index];
 
   const publish = useCallback((nextIndex: number) => {
     if (!resourceId || !total || view !== "presenter") return;
@@ -140,12 +141,23 @@ export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo 
     window.open(audienceHref || `/dashboard/resources/canonical/${encodeURIComponent(resourceId)}?${query.toString()}`, "_blank", "noopener,noreferrer");
   }
 
+  async function enterAudienceFullscreen() {
+    if (view !== "audience" || !shellRef.current) return;
+    setFullscreenError("");
+    if (!shellRef.current.requestFullscreen) {
+      setFullscreenError("Full screen is not supported in this browser. Use the browser's full-screen command instead.");
+      return;
+    }
+    try { await shellRef.current.requestFullscreen(); }
+    catch { setFullscreenError("Full screen could not be opened. Use the browser's full-screen command instead."); }
+  }
+
   if (loading) return <main className="rp-loading">Loading presentation…</main>;
   if (error && !model) return <main className="rp-loading"><div role="alert">{error}</div></main>;
   if (!model || !displayed) return <main className="rp-loading">No presentation content was found.</main>;
   if (view === "presenter" && !canonicalModel) return <main className="rp-loading">Private presenter guidance is unavailable.</main>;
 
-  return <main className={`rp-shell rp-view-${view}${printAll ? " rp-print-all" : ""}`}>
+  return <main ref={shellRef} className={`rp-shell rp-view-${view}`}>
     {fictionalDemo && <div className="rp-demo-label" role="note">FICTIONAL DEMONSTRATION · READ ONLY</div>}
     <div className="rp-controls" aria-label="Canonical presentation controls">
       <div><strong>{model.title}</strong><span>{view === "presenter" ? "Private presenter view" : "Audience view"}</span></div>
@@ -160,19 +172,24 @@ export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo 
           <button type="button" onClick={() => download("pdf")} disabled={!!exporting}>{exporting === "pdf" ? "Building PDF…" : "Export audience PDF"}</button>
           <button type="button" onClick={() => download("package")} disabled={!!exporting}>{exporting === "package" ? "Building consultant package…" : "Download consultant handover (.zip)"}</button>
         </>}
-      </div> : <span className="rp-controlled-label">Presenter-controlled</span>}
+      </div> : <div className="rp-control-actions rp-audience-actions">
+        <span className="rp-controlled-label">Presenter-controlled</span>
+        <span className="rp-audience-instructions">Second screen: move this window to the audience display. Teams/Zoom: share only this Audience window.</span>
+        {audiencePdfHref && <a className="rp-control-link" href={audiencePdfHref}>Download audience PDF</a>}
+        <button type="button" className="rp-fullscreen-button" aria-label="Present full screen. Press Escape to exit." onClick={() => void enterAudienceFullscreen()}>Present full screen</button>
+      </div>}
     </div>
-    {view === "presenter" && !printAll && !fictionalDemo && <div className="mx-auto w-full max-w-6xl px-3 pt-3"><ExternalDeliveryAction resourceId={resourceId} /></div>}
+    {view === "presenter" && !fictionalDemo && <div className="mx-auto w-full max-w-6xl px-3 pt-3"><ExternalDeliveryAction resourceId={resourceId} /></div>}
     {error && <p className="rp-error" role="status">{error}</p>}
+    {fullscreenError && view === "audience" && <p className="rp-fullscreen-error" role="status">{fullscreenError}</p>}
     <div className="rp-body">
       <section className="rp-stage" aria-label={view === "presenter" ? "Current audience slide" : "Audience slideshow"}>
         {displaySlides.map((slideIndex) => {
           const slideProps = rootCalmSlideProps(displayed.slides[slideIndex]);
           return <SolutionSlide key={slideIndex} {...slideProps} showArtwork={sync.showArtwork} index={slideIndex} total={total} />;
         })}
-        {!printAll && view === "audience" && <p className="rp-audience-footer">Shared by Root Health Learning</p>}
       </section>
-      {view === "presenter" && !printAll && canonicalModel && <aside className="rp-private-notes" aria-label="Private presenter guidance">
+      {view === "presenter" && canonicalModel && <aside className="rp-private-notes" aria-label="Private presenter guidance">
         <p className="rp-private-label">PRIVATE PRESENTER GUIDANCE</p>
         <h2>Slide {index + 1} · {canonicalModel.slides[index]?.presenter.objective || "Teaching notes"}</h2>
         <div className="rp-guidance-modes" role="group" aria-label="Presenter guidance level">
@@ -194,6 +211,5 @@ export default function CanonicalPlayer({ initialView, demoModel, fictionalDemo 
         {!fictionalDemo && <a href={`/dashboard/resources?resourceId=${encodeURIComponent(resourceId)}`}>Edit content in Resources</a>}
       </aside>}
     </div>
-    <button className="rp-print-trigger" type="button" onClick={() => { setPrintAll(true); setTimeout(() => { window.print(); setPrintAll(false); }, 60); }}>Print all slides</button>
   </main>;
 }
