@@ -1,4 +1,5 @@
 "use client";
+import { formatProviderFailureDiagnostic } from "@/lib/providerFailureDiagnostics";
 
 import CreativeControls from "./CreativeControls";
 import PresenterGuidance from "./PresenterGuidance";
@@ -2401,7 +2402,11 @@ STYLE:
             if (stageBody.canonicalStage === "units" && Array.isArray(result?.assessment?.issues)) {
               setCanonicalUnitRepairIssues(result.assessment.issues);
             }
-            throw new Error(result?.error || `Educational ${stageBody.canonicalStage} stage failed; completed units are retained for retry.`);
+            const safeProviderDiagnostic = stageBody.canonicalStage === "units"
+              ? formatProviderFailureDiagnostic(result?.failure)
+              : null;
+            const errorMessage = result?.error || ("Educational " + stageBody.canonicalStage + " stage failed; completed units are retained for retry.");
+            throw new Error(safeProviderDiagnostic ? errorMessage + " " + safeProviderDiagnostic : errorMessage);
           }
           if (stageBody.canonicalStage === "units") setCanonicalUnitRepairIssues([]);
           if (stageBody.canonicalStage !== "assemble") canonicalUsage.calls += 1;
