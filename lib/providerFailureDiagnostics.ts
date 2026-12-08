@@ -43,12 +43,12 @@ const SAFE_PROVIDER_TRANSPORT_CODES = new Set([
   "DEPTH_ZERO_SELF_SIGNED_CERT",
 ]);
 
-/** Formats only allowlisted units-provider diagnostics; raw provider data is never surfaced. */
+/** Formats only allowlisted plan/units diagnostics; raw provider data is never surfaced. */
 export function formatProviderFailureDiagnostic(failure: unknown): string | null {
   if (!failure || typeof failure !== "object" || Array.isArray(failure)) return null;
 
   const value = failure as Record<string, unknown>;
-  if (value.operation !== "units") return null;
+  if (value.operation !== "plan" && value.operation !== "units") return null;
 
   const rawCategory = String(value.category ?? "");
   const category = SAFE_PROVIDER_CATEGORIES.has(rawCategory) ? rawCategory : "provider_error";
@@ -60,5 +60,8 @@ export function formatProviderFailureDiagnostic(failure: unknown): string | null
   const rawTransportCode = String(value.transportCode ?? "").toUpperCase();
   const transportCode = SAFE_PROVIDER_TRANSPORT_CODES.has(rawTransportCode) ? rawTransportCode : "";
 
-  return "Provider diagnostic: category=" + category + "; status=" + status + "; errorClass=" + errorClass + (transportCode ? "; transportCode=" + transportCode : "");
+  const requestId = typeof value.requestId === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.requestId)
+    ? value.requestId
+    : "";
+  return "Provider diagnostic: category=" + category + "; status=" + status + "; errorClass=" + errorClass + (transportCode ? "; transportCode=" + transportCode : "") + (requestId ? "; requestId=" + requestId : "");
 }
