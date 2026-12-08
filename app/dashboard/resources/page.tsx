@@ -843,6 +843,13 @@ const currentCreatorPrivacySnapshot = JSON.stringify([
   creatorAudience,
   creatorInstructorType,
   creatorLearnerAudience,
+  creatorAudienceKnowledgeLevel,
+  creatorEmployerName,
+  creatorEmployerContext,
+  creatorConsultantContext,
+  creatorConsultantRationale,
+  creatorConsultantShareApproved,
+  creatorDeliveryArrangements,
   creatorDeliveryContext,
   creatorNotes,
   creatorTone,
@@ -6908,7 +6915,7 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
                    </span>
                  </label>
                  <p id="creator-privacy-confirmation-help" className="mt-2 pl-7 text-xs text-slate-400">
-                   This does not change or replace the requirement to exclude identifiable employee information.
+                   This does not change or replace the requirement to exclude identifiable employee information. Editing any brief or sharing detail after confirmation requires you to confirm again.
                  </p>
                  {creatorPrivacyConfirmationAttempted && (!creatorAggregateContextConfirmed || creatorPrivacyConfirmationSnapshot !== currentCreatorPrivacySnapshot) ? (
                    <p id="creator-privacy-confirmation-error" role="alert" aria-live="assertive" className="mt-3 pl-7 text-sm font-medium text-amber-200">

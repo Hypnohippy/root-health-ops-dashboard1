@@ -30,6 +30,27 @@ test("missing confirmation keeps the Creator open and stops before any request s
   assert.match(resourcesPage, /checked=\{creatorAggregateContextConfirmed && creatorPrivacyConfirmationSnapshot === currentCreatorPrivacySnapshot\}/);
 });
 
+test("changing employer or consultant context invalidates the confirmation snapshot", () => {
+  const snapshotStart = resourcesPage.indexOf("const currentCreatorPrivacySnapshot = JSON.stringify([");
+  const snapshotEnd = resourcesPage.indexOf("]);", snapshotStart);
+  const snapshot = resourcesPage.slice(snapshotStart, snapshotEnd);
+
+  assert.notEqual(snapshotStart, -1);
+  assert.notEqual(snapshotEnd, -1);
+  for (const field of [
+    "creatorEmployerName",
+    "creatorEmployerContext",
+    "creatorConsultantContext",
+    "creatorConsultantRationale",
+    "creatorConsultantShareApproved",
+    "creatorDeliveryArrangements",
+    "creatorAudienceKnowledgeLevel",
+  ]) {
+    assert.match(snapshot, new RegExp(`\\b${field}\\b`));
+  }
+  assert.match(resourcesPage, /Editing any brief or sharing detail after confirmation requires you to confirm again/);
+});
+
 test("the confirmation remains part of the request and is still enforced server-side", () => {
   assert.match(resourcesPage, /body\.aggregateContextConfirmed = creatorAggregateContextConfirmed;/);
   assert.match(outlineRoute, /body\?\.aggregateContextConfirmed !== true/);
