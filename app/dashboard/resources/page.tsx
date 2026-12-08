@@ -830,11 +830,32 @@ const [creatorConsultantShareApproved, setCreatorConsultantShareApproved] = useS
 const [creatorDeliveryArrangements, setCreatorDeliveryArrangements] = useState("");
 const [creatorSourceReference, setCreatorSourceReference] = useState("");
 const [creatorAggregateContextConfirmed, setCreatorAggregateContextConfirmed] = useState(false);
+const [creatorPrivacyConfirmationSnapshot, setCreatorPrivacyConfirmationSnapshot] = useState("");
+const [creatorPrivacyConfirmationAttempted, setCreatorPrivacyConfirmationAttempted] = useState(false);
 const [creatorDeliveryContext, setCreatorDeliveryContext] =
   useState("workshop");
 const [creatorNotes, setCreatorNotes] = useState("");
 const [creatorTone, setCreatorTone] = useState("calm and professional");
 const [creatorDuration, setCreatorDuration] = useState("30 mins");
+const currentCreatorPrivacySnapshot = JSON.stringify([
+  creatorTitle,
+  creatorGoal,
+  creatorAudience,
+  creatorInstructorType,
+  creatorLearnerAudience,
+  creatorAudienceKnowledgeLevel,
+  creatorEmployerName,
+  creatorEmployerContext,
+  creatorConsultantContext,
+  creatorConsultantRationale,
+  creatorConsultantShareApproved,
+  creatorDeliveryArrangements,
+  creatorDeliveryContext,
+  creatorNotes,
+  creatorTone,
+  creatorDuration,
+  creatorSourceReference,
+]);
   const [creatorFillLevel, setCreatorFillLevel] =
     useState<FillLevel>("draft");
   const [canonicalPlanDraft, setCanonicalPlanDraft] = useState<any>(null);
@@ -2289,11 +2310,17 @@ async function createProgramme() {
       return;
     }
 
-    if (CANONICAL_PRESENTATION_ENABLED && creatorType === "presentation" && !creatorAggregateContextConfirmed) {
-      setError("Confirm that the brief contains only authorised aggregate organisational context and no identifiable employee information.");
+    if (
+      CANONICAL_PRESENTATION_ENABLED &&
+      creatorType === "presentation" &&
+      (!creatorAggregateContextConfirmed || creatorPrivacyConfirmationSnapshot !== currentCreatorPrivacySnapshot)
+    ) {
+      setCreatorAggregateContextConfirmed(false);
+      setCreatorPrivacyConfirmationAttempted(true);
       return;
     }
 
+    setCreatorPrivacyConfirmationAttempted(false);
     setBusyAction("create-resource");
     setError(null);
 
@@ -4353,6 +4380,9 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
             <button
               type="button"
               onClick={() => {
+                setCreatorAggregateContextConfirmed(false);
+                setCreatorPrivacyConfirmationSnapshot("");
+                setCreatorPrivacyConfirmationAttempted(false);
                 setCreatorEmployerName("");
                 setCreatorEmployerContext("");
                 setCreatorConsultantContext("");
@@ -6710,10 +6740,6 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
                   <label className="mt-3 block text-xs font-medium text-slate-300">Root Health V2 brief reference (optional)</label>
                   <input value={creatorSourceReference} onChange={(e) => setCreatorSourceReference(e.target.value)} maxLength={120} className="mt-2 w-full rounded-2xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm" placeholder="Approved request reference only" />
                   <p className="mt-1 text-[11px] text-slate-400">Manual reference for tracing this brief; it does not connect to V2 or import employee records.</p>
-                  <label className="mt-3 flex items-start gap-2 text-xs text-slate-300">
-                    <input type="checkbox" checked={creatorAggregateContextConfirmed} onChange={(e) => setCreatorAggregateContextConfirmed(e.target.checked)} className="mt-0.5" />
-                    <span>I confirm the brief contains only authorised aggregate organisational context, no identifiable employee health information, and does not include post-delivery assessment data.</span>
-                  </label>
                 </div>
               ) : null}
 
@@ -6866,6 +6892,38 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
                  {creatorType === "course" &&
   "A structured course with summary, intended reader, estimated learning time, practitioner level, learning outcomes, detailed modules, and closing encouragement. Or use the blue button below to generate a 4-session workplace programme saved into the course system."}                </div>
               </div>
+
+             {CANONICAL_PRESENTATION_ENABLED && creatorType === "presentation" ? (
+               <div className="rounded-2xl border border-amber-400/50 bg-amber-400/10 p-4">
+                 <label className="flex cursor-pointer items-start gap-3 text-sm text-slate-100">
+                   <input
+                     type="checkbox"
+                     checked={creatorAggregateContextConfirmed && creatorPrivacyConfirmationSnapshot === currentCreatorPrivacySnapshot}
+                     onChange={(e) => {
+                       setCreatorAggregateContextConfirmed(e.target.checked);
+                       setCreatorPrivacyConfirmationSnapshot(e.target.checked ? currentCreatorPrivacySnapshot : "");
+                       setCreatorPrivacyConfirmationAttempted(false);
+                     }}
+                     aria-describedby={creatorPrivacyConfirmationAttempted ? "creator-privacy-confirmation-error" : "creator-privacy-confirmation-help"}
+                     className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-400"
+                   />
+                   <span>
+                     <span className="block font-semibold">Privacy confirmation required</span>
+                     <span className="mt-1 block text-xs leading-5 text-slate-300">
+                       I confirm this brief contains only authorised aggregate organisational context, no identifiable employee information, and no post-delivery assessment data.
+                     </span>
+                   </span>
+                 </label>
+                 <p id="creator-privacy-confirmation-help" className="mt-2 pl-7 text-xs text-slate-400">
+                   This does not change or replace the requirement to exclude identifiable employee information. Editing any brief or sharing detail after confirmation requires you to confirm again.
+                 </p>
+                 {creatorPrivacyConfirmationAttempted && (!creatorAggregateContextConfirmed || creatorPrivacyConfirmationSnapshot !== currentCreatorPrivacySnapshot) ? (
+                   <p id="creator-privacy-confirmation-error" role="alert" aria-live="assertive" className="mt-3 pl-7 text-sm font-medium text-amber-200">
+                     Confirm that the brief contains only authorised aggregate organisational context and no identifiable employee information.
+                   </p>
+                 ) : null}
+               </div>
+             ) : null}
 
              <div className="flex flex-wrap gap-3 pt-1">
   <button
