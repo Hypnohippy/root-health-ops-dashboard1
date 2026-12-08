@@ -2412,7 +2412,7 @@ STYLE:
 }
       let aiData: any = null;
       const canonicalUsage = { calls: 0, imageCalls: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
-      const generationKey = JSON.stringify({ topic: title, goal: body.goal, audience: body.audience, notes: body.notes, duration: body.duration, tone: body.tone, knowledge: body.audienceKnowledgeLevel, sourceReference: body.sourceReference, instructorType: body.instructorType, learnerAudience: body.learnerAudience, deliveryContext: body.deliveryContext, fillLevel: body.fillLevel });
+      const generationKey = JSON.stringify({ topic: title, goal: body.goal, audience: body.audience, notes: body.notes, duration: body.duration, tone: body.tone, knowledge: body.audienceKnowledgeLevel, sourceReference: body.sourceReference, instructorType: body.instructorType, learnerAudience: body.learnerAudience, deliveryContext: body.deliveryContext, fillLevel: body.fillLevel, employerName: creatorEmployerName, employerContext: creatorEmployerContext, consultantContext: creatorConsultantContext, consultantRationale: creatorConsultantRationale, consultantShareApproved: creatorConsultantShareApproved, deliveryArrangements: creatorDeliveryArrangements });
       if (creatorType === "presentation" && CANONICAL_PRESENTATION_ENABLED) {
         let plan = canonicalDraftKey === generationKey ? canonicalPlanDraft : null;
         let units: Record<number, any> = canonicalDraftKey === generationKey ? canonicalUnitsDraft : {};
@@ -2429,7 +2429,7 @@ STYLE:
             if (stageBody.canonicalStage === "units" && Array.isArray(result?.assessment?.issues)) {
               setCanonicalUnitRepairIssues(result.assessment.issues);
             }
-            const safeProviderDiagnostic = stageBody.canonicalStage === "units"
+            const safeProviderDiagnostic = stageBody.canonicalStage === "plan" || stageBody.canonicalStage === "units"
               ? formatProviderFailureDiagnostic(result?.failure)
               : null;
             const errorMessage = result?.error || ("Educational " + stageBody.canonicalStage + " stage failed; completed units are retained for retry.");
@@ -6656,6 +6656,12 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
             </div>
 
             <div className="mt-5 grid gap-4 overflow-y-auto px-6 pb-6">
+              {error ? (
+                <div role="alert" aria-live="assertive" className="rounded-2xl border border-red-800 bg-red-950/50 p-4 text-sm text-red-100">
+                  <p>{error}</p>
+                  <p className="mt-2 text-red-200">Your brief remains in this form. You can retry without re-entering it; completed plan, teaching-unit, and artwork stages are reused when they match this unchanged brief.</p>
+                </div>
+              ) : null}
               <div className="grid md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-300">
@@ -6932,9 +6938,11 @@ const selectedType = String((selected as any)?.resource_type || "").trim();
     disabled={busyAction === "create-resource" || busyAction === "create-programme"}
     className="rounded-2xl bg-emerald-500 px-5 py-2 text-sm font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-60"
   >
-    {busyAction === "create-resource"
+      {busyAction === "create-resource"
       ? "Creating…"
-      : "Create Resource"}
+      : error && creatorType === "presentation" && CANONICAL_PRESENTATION_ENABLED
+        ? "Retry generation"
+        : "Create Resource"}
   </button>
 
   <button

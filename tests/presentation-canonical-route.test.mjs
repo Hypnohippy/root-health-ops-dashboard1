@@ -148,7 +148,7 @@ test("ready canonical generation is withheld when notes fail novice-guidance com
   assert.ok(body.educationalPlanReadiness.issues.some(issue => issue.slide === 1 && issue.field === "teaching_script"));
 });
 
-test("provider failures return only a bounded category, operation, and status", async () => {
+test("units provider failures return bounded diagnostics without raw provider details", async () => {
   captured.providerError = Object.assign(new Error("secret-bearing provider detail must not escape"), { status: 429, code: "insufficient_quota" });
   const response = await invoke({
     canonicalPresentationVersion: "root-presentation/2", canonicalStage: "units", aggregateContextConfirmed: true,
@@ -158,8 +158,47 @@ test("provider failures return only a bounded category, operation, and status", 
   captured.providerError = null;
   const body = await response.json();
   assert.equal(response.status, 502);
-  assert.deepEqual(body.failure, { operation: "units", category: "provider_rate_limit_or_quota", status: 429, errorClass: "OtherError" });
+  assert.equal(body.failure.operation, "units");
+  assert.equal(body.failure.category, "provider_rate_limit_or_quota");
+  assert.equal(body.failure.status, 429);
+  assert.equal(body.failure.errorClass, "OtherError");
+  assert.match(body.failure.requestId, /^[0-9a-f-]{36}$/i);
   assert.doesNotMatch(JSON.stringify(body), /secret-bearing|insufficient_quota/);
+});
+
+test("plan provider failures log and return safe correlated diagnostics", async () => {
+  const previousError = console.error;
+  const safeLogs = [];
+  console.error = (...args) => safeLogs.push(args);
+  captured.providerError = Object.assign(new Error("private request details must not escape"), { status: 401, apiKey: "do-not-log-this" });
+  let response;
+  try {
+    response = await invoke({
+      canonicalPresentationVersion: "root-presentation/2", canonicalStage: "plan", aggregateContextConfirmed: true,
+      topic: "Fictional workshop", goal: "Support managers", audience: "fictional audience", duration: "90 minutes",
+      notes: "Fictional brief only.",
+    });
+  } finally {
+    captured.providerError = null;
+    console.error = previousError;
+  }
+  const body = await response.json();
+  assert.equal(response.status, 502);
+  assert.equal(body.failure.operation, "plan");
+  assert.equal(body.failure.category, "provider_authentication");
+  assert.equal(body.failure.status, 401);
+  assert.equal(body.failure.errorClass, "OtherError");
+  assert.match(body.failure.requestId, /^[0-9a-f-]{36}$/i);
+  assert.equal(safeLogs.length, 1);
+  assert.equal(safeLogs[0][0], "Canonical presentation provider request failed");
+  assert.deepEqual(safeLogs[0][1], {
+    requestId: body.failure.requestId,
+    operation: "plan",
+    category: "provider_authentication",
+    status: 401,
+    errorClass: "OtherError",
+  });
+  assert.doesNotMatch(JSON.stringify({ body, safeLogs }), /private request details|do-not-log-this|apiKey/);
 });
 
 test("provider transport diagnostics expose only allowlisted network and TLS codes", async () => {

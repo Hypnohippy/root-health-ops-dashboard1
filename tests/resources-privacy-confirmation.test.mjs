@@ -55,3 +55,18 @@ test("the confirmation remains part of the request and is still enforced server-
   assert.match(resourcesPage, /body\.aggregateContextConfirmed = creatorAggregateContextConfirmed;/);
   assert.match(outlineRoute, /body\?\.aggregateContextConfirmed !== true/);
 });
+
+test("plan-stage diagnostics and retry guidance stay visible without clearing the entered brief", () => {
+  assert.match(resourcesPage, /stageBody\.canonicalStage === "plan" \|\| stageBody\.canonicalStage === "units"/);
+  assert.match(resourcesPage, /formatProviderFailureDiagnostic\(result\?\.failure\)/);
+  assert.match(resourcesPage, /Your brief remains in this form/);
+  assert.match(resourcesPage, /Retry generation/);
+  assert.match(resourcesPage, /canonicalDraftKey === generationKey \? canonicalPlanDraft/);
+  assert.match(resourcesPage, /employerName: creatorEmployerName, employerContext: creatorEmployerContext/);
+  const createStart = resourcesPage.indexOf("async function createResource() {");
+  const createEnd = resourcesPage.indexOf("function startEditingSelected()", createStart);
+  const createFlow = resourcesPage.slice(createStart, createEnd);
+  const catchBlock = createFlow.slice(createFlow.indexOf("} catch (e: any) {"));
+  assert.doesNotMatch(catchBlock, /setCreatorOpen\(false\)|setCreator(?:Title|Goal|Notes)\(""\)/);
+  assert.match(createFlow, /await loadResources\(\);[\s\S]*setCreatorOpen\(false\)/, "the Creator closes only after the resource is saved");
+});

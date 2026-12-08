@@ -13,6 +13,7 @@ import { assessPresenterGuidance } from "@/lib/presentationCanonical/teachingGui
 import { assessEducationalPlan, assessEducationalPlanDraft, assessEducationalWorkshop, assessTeachingUnit, canonicalUnitRepairFeedback, EDUCATIONAL_PLAN_VERSION, legacySpeakerNotes } from "@/lib/presentationCanonical/educationalPlan";
 import { PRESENTATION_LAYOUTS } from "@/lib/presentationCanonical/layouts";
 import { mkdir, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 export const runtime = "nodejs";
 
@@ -232,7 +233,16 @@ if (usage + cost > monthlyLimit) {
         ], text: { format: { type: "json_schema", ...format } } });
       } catch (error) {
         const failure = safeProviderFailure(error);
-        const safeFailure = { operation: stage, ...failure };
+        const requestId = randomUUID();
+        const safeFailure = { operation: stage, requestId, ...failure };
+        console.error("Canonical presentation provider request failed", {
+          requestId,
+          operation: stage,
+          category: failure.category,
+          status: failure.status,
+          errorClass: failure.errorClass,
+          ...(failure.transportCode ? { transportCode: failure.transportCode } : {}),
+        });
         await saveLocalDiagnostic(body, `${stage}-provider-failure`, null, safeFailure);
         return NextResponse.json({ success: false, error: `The ${stage} provider request failed; no resource was saved.`, stage, retryable: true, failure: safeFailure }, { status: 502, headers: { "Cache-Control": "private, no-store" } });
       }
