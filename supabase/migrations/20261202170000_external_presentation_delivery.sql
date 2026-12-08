@@ -1,4 +1,84 @@
 -- Additive, server-only external presentation delivery. No existing resource access changes.
+-- Fail closed before creating anything when a same-named object or an incompatible
+-- dependency already exists. Existing private artwork buckets are left untouched;
+-- existing public or name-conflicting buckets must be inspected before release.
+do $preflight$
+begin
+  if to_regclass('public.external_presentation_deliveries') is not null
+    or to_regclass('public.external_presentation_capabilities') is not null
+    or to_regclass('public.external_presentation_sessions') is not null then
+    raise exception 'External presentation tables already exist; inspect their definitions before applying this migration';
+  end if;
+
+  if to_regprocedure('public.guard_external_presentation_snapshot()') is not null
+    or to_regprocedure('public.redeem_external_presentation_capability(text,text,text)') is not null then
+    raise exception 'External presentation functions already exist; inspect their definitions and privileges before applying this migration';
+  end if;
+
+  if to_regclass('public.external_presentation_one_active_source') is not null
+    or to_regclass('public.external_presentation_expiry_idx') is not null
+    or to_regclass('public.external_presentation_capability_lookup_idx') is not null
+    or to_regclass('public.external_presentation_session_lookup_idx') is not null then
+    raise exception 'External presentation index names already exist; inspect them before applying this migration';
+  end if;
+
+  if not exists (
+    select 1
+    from pg_catalog.pg_class rel
+    join pg_catalog.pg_namespace ns on ns.oid = rel.relnamespace
+    join pg_catalog.pg_attribute attr on attr.attrelid = rel.oid
+    where ns.nspname = 'public' and rel.relname = 'organisations'
+      and rel.relkind in ('r', 'p') and attr.attname = 'id'
+      and attr.atttypid = 'uuid'::regtype and attr.attnum > 0 and not attr.attisdropped
+      and exists (
+        select 1 from pg_catalog.pg_constraint con
+        where con.conrelid = rel.oid and con.contype in ('p', 'u')
+          and pg_catalog.cardinality(con.conkey) = 1 and con.conkey[1] = attr.attnum
+      )
+  ) or not exists (
+    select 1
+    from pg_catalog.pg_class rel
+    join pg_catalog.pg_namespace ns on ns.oid = rel.relnamespace
+    join pg_catalog.pg_attribute attr on attr.attrelid = rel.oid
+    where ns.nspname = 'public' and rel.relname = 'resource_library'
+      and rel.relkind in ('r', 'p') and attr.attname = 'id'
+      and attr.atttypid = 'uuid'::regtype and attr.attnum > 0 and not attr.attisdropped
+      and exists (
+        select 1 from pg_catalog.pg_constraint con
+        where con.conrelid = rel.oid and con.contype in ('p', 'u')
+          and pg_catalog.cardinality(con.conkey) = 1 and con.conkey[1] = attr.attnum
+      )
+  ) then
+    raise exception 'Expected public.organisations(id) and public.resource_library(id) UUID primary/unique keys were not found';
+  end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'storage' and table_name = 'buckets'
+      and column_name = 'id' and data_type = 'text'
+  ) or not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'storage' and table_name = 'buckets'
+      and column_name = 'name' and data_type = 'text'
+  ) or not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'storage' and table_name = 'buckets'
+      and column_name = 'public' and data_type = 'boolean'
+  ) then
+    raise exception 'Supabase Storage bucket schema is missing or incompatible';
+  end if;
+
+  if exists (
+    select 1 from storage.buckets
+    where (id = 'external-presentation-art'
+        and (name <> 'external-presentation-art' or public is distinct from false))
+       or (name = 'external-presentation-art' and id <> 'external-presentation-art')
+  ) then
+    raise exception 'The external-presentation-art bucket already exists with unexpected identity or public visibility; inspect contents and consumers before release';
+  end if;
+end;
+$preflight$;
+
 create table public.external_presentation_deliveries (
   id uuid primary key default gen_random_uuid(),
   organisation_id uuid not null references public.organisations(id) on delete restrict,
@@ -114,4 +194,17 @@ grant execute on function public.redeem_external_presentation_capability(text, t
 -- Frozen artwork lives in a distinct private bucket. No anon/authenticated bucket policies are added.
 insert into storage.buckets(id, name, public)
 values ('external-presentation-art', 'external-presentation-art', false)
-on conflict (id) do update set public = false;
+on conflict (id) do nothing;
+
+do $bucket_postcondition$
+begin
+  if not exists (
+    select 1 from storage.buckets
+    where id = 'external-presentation-art'
+      and name = 'external-presentation-art'
+      and public is false
+  ) then
+    raise exception 'Private external-presentation-art bucket was not created or verified';
+  end if;
+end;
+$bucket_postcondition$;

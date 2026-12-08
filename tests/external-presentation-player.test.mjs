@@ -366,4 +366,11 @@ test("migration keeps delivery tables private and access expiry/revocation serve
   assert.match(sql, /v_cap\.redeemed_at is not null then return/i);
   assert.match(sql, /for update/i);
   assert.match(sql, /values \('external-presentation-art', 'external-presentation-art', false\)/i);
+  assert.match(sql, /do \$preflight\$[\s\S]*?raise exception[\s\S]*?resource_library\(id\)/i);
+  assert.match(sql, /unexpected identity or public visibility/i);
+  assert.match(sql, /on conflict \(id\) do nothing/i);
+  assert.doesNotMatch(sql, /on conflict \(id\) do update set public/i);
+  assert.match(sql, /revoke all on function public\.redeem_external_presentation_capability\(text, text, text\) from public, anon, authenticated/i);
+  assert.match(sql, /grant execute on function public\.redeem_external_presentation_capability\(text, text, text\) to service_role/i);
+  assert.doesNotMatch(sql, /\b(drop|delete\s+from)\b/i);
 });
