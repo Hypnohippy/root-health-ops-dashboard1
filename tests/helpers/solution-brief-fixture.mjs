@@ -11,8 +11,9 @@ export function load(file, mocks = {}, globals = {}, cache = new Map()) {
   if (cache.has(absolute)) return cache.get(absolute).exports;
   const mod = { exports: {} }; cache.set(absolute, mod);
   const output = ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
+  const resolveSource = value => [".ts", ".tsx"].map(extension => `${value}${extension}`).find(candidate => fs.existsSync(candidate)) || `${value}.tsx`;
   vm.runInNewContext(output, { module: mod, exports: mod.exports, Request, Response, Headers, URL, URLSearchParams, Date, Buffer, File, console, setTimeout, clearTimeout, AbortController, process: { env: { OPENAI_API_KEY: "controlled-fixture", PROPOSAL_REQUEST_ORGANISATION_ID: ids.org } }, ...globals,
-    require: name => name in mocks ? mocks[name] : name.endsWith(".css") ? {} : name.startsWith("@/") ? load(name.replace("@/", "") + (name.endsWith("route") ? ".ts" : ".ts"), mocks, globals, cache) : name.startsWith(".") ? load(path.resolve(path.dirname(file), name) + ".tsx", mocks, globals, cache) : require(name),
+    require: name => name in mocks ? mocks[name] : name.endsWith(".css") ? {} : name.startsWith("@/") ? load(resolveSource(name.replace("@/", "")), mocks, globals, cache) : name.startsWith(".") ? load(resolveSource(path.resolve(path.dirname(file), name)), mocks, globals, cache) : require(name),
   }, { filename: file });
   return mod.exports;
 }
